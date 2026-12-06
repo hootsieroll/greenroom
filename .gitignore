@@ -1,0 +1,43 @@
+# ---- Node / pnpm ----
+node_modules/
+.pnpm-store/
+.pnpm-debug.log*
+npm-debug.log*
+*.tsbuildinfo
+
+# ---- Next.js (apps/web) ----
+.next/
+out/
+next-env.d.ts
+
+# ---- Build output ----
+dist/
+build/
+coverage/
+
+# ---- AWS CDK (infra) ----
+cdk.out/
+
+# ---- Python / uv (agents/*) ----
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# ---- Env & secrets (commit only .env.example) ----
+.env
+.env.*
+!.env.example
+*.pem
+
+# ---- Local AWS / Vercel ----
+.aws-sam/
+.vercel
+
+# ---- OS / editor ----
+.DS_Store
+.idea/
+.vscode/
+*.swp

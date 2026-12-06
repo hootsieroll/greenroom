@@ -1,0 +1,14 @@
+{
+  "name": "greenroom",
+  "private": true,
+  "description": "Regional live-music guide: AI ingest agent, search/calendar web app and public MCP server.",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @greenroom/web dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint"
+  }
+}

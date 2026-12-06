@@ -1,0 +1,5 @@
+# TypeScript workspace packages. The Python agent (agents/ingest) is managed by uv, not pnpm.
+packages:
+  - apps/*
+  - packages/*
+  - infra
