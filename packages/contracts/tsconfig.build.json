@@ -1,0 +1,14 @@
+{
+  // Compiles src/ to dist/ (ESM JavaScript + .d.ts) for consumers that run on
+  // plain Node, such as NestJS in development, which cannot load .ts from node_modules.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "types": []
+  },
+  "include": ["src"]
+}

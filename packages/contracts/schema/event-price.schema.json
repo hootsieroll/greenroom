@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/event-price.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "EventPrice",
+  "description": "Ticket price of a public event. min and max are left out when unknown.",
+  "type": "object",
+  "properties": {
+    "isFree": {
+      "type": "boolean",
+      "description": "True when entry is free. min and max are then left out or 0."
+    },
+    "min": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000,
+      "description": "Lowest ticket price in USD, if known."
+    },
+    "max": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000,
+      "description": "Highest ticket price in USD (for example day of show), if known."
+    },
+    "currency": {
+      "type": "string",
+      "const": "USD",
+      "description": "Currency of min and max. Always \"USD\" in v1."
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Free-text price details as published, for example \"$15 adv / $20 dos\"."
+    }
+  },
+  "required": [
+    "isFree",
+    "currency"
+  ]
+}

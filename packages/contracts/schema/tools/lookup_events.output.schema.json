@@ -1,0 +1,310 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/tools/lookup_events.output.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "LookupEventsOutput",
+  "description": "Result of lookup_events.",
+  "type": "object",
+  "properties": {
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Greenroom's stable event id."
+          },
+          "venue": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Greenroom's stable venue id."
+              },
+              "slug": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                "description": "URL-safe name used in web page paths."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Venue name."
+              },
+              "address": {
+                "type": "object",
+                "properties": {
+                  "street": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Street address, for example 12 Example Ave."
+                  },
+                  "city": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "description": "City or town."
+                  },
+                  "region": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{2}$",
+                    "description": "Two-letter US state code, for example NC."
+                  },
+                  "postalCode": {
+                    "type": "string",
+                    "pattern": "^\\d{5}(?:-\\d{4})?$",
+                    "description": "US ZIP code."
+                  }
+                },
+                "required": [
+                  "city",
+                  "region"
+                ],
+                "title": "Address",
+                "description": "Postal address of a venue (United States only in v1)."
+              },
+              "timezone": {
+                "type": "string",
+                "pattern": "^(?:UTC|[A-Za-z]+(?:\\/[A-Za-z0-9_+-]+)+)$",
+                "description": "IANA time zone name, for example America/New_York."
+              },
+              "websiteUrl": {
+                "type": "string",
+                "format": "uri",
+                "description": "Venue's own website.",
+                "pattern": "^https?://"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "description": "When this record last changed."
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "name",
+              "address",
+              "timezone",
+              "updatedAt"
+            ],
+            "title": "Venue",
+            "description": "A venue as served by the public API and MCP server. Clients must ignore unknown fields: new optional fields can appear without a version bump."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Event title."
+          },
+          "performers": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "Performer or band name as published."
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "headliner",
+                    "support"
+                  ],
+                  "title": "PerformerRole",
+                  "description": "Billing position of a performer on the night."
+                }
+              },
+              "required": [
+                "name",
+                "role"
+              ],
+              "title": "EventPerformer",
+              "description": "One act on the bill of a public event."
+            },
+            "description": "Acts on the bill."
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "Show start time, with UTC offset."
+          },
+          "doorsAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "Doors time, with UTC offset, if known."
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "End time, with UTC offset, if known."
+          },
+          "timezone": {
+            "type": "string",
+            "pattern": "^(?:UTC|[A-Za-z]+(?:\\/[A-Za-z0-9_+-]+)+)$",
+            "description": "IANA time zone name, for example America/New_York."
+          },
+          "price": {
+            "type": "object",
+            "properties": {
+              "isFree": {
+                "type": "boolean",
+                "description": "True when entry is free. min and max are then left out or 0."
+              },
+              "min": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100000,
+                "description": "Lowest ticket price in USD, if known."
+              },
+              "max": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100000,
+                "description": "Highest ticket price in USD (for example day of show), if known."
+              },
+              "currency": {
+                "type": "string",
+                "const": "USD",
+                "description": "Currency of min and max. Always \"USD\" in v1."
+              },
+              "notes": {
+                "type": "string",
+                "maxLength": 500,
+                "description": "Free-text price details as published, for example \"$15 adv / $20 dos\"."
+              }
+            },
+            "required": [
+              "isFree",
+              "currency"
+            ],
+            "title": "EventPrice",
+            "description": "Ticket price of a public event. min and max are left out when unknown."
+          },
+          "ageRestriction": {
+            "type": "string",
+            "enum": [
+              "all_ages",
+              "18_plus",
+              "21_plus",
+              "unknown"
+            ],
+            "title": "AgeRestriction",
+            "description": "Minimum age for entry. Use \"unknown\" when the source does not say."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "cancelled",
+              "postponed",
+              "sold_out"
+            ],
+            "title": "EventStatus",
+            "description": "Whether the show is going ahead as listed."
+          },
+          "ticketUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Where to buy tickets.",
+            "pattern": "^https?://"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 5000,
+            "description": "Event description."
+          },
+          "genres": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            },
+            "description": "Genres, lower case."
+          },
+          "sources": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "venue_site",
+                    "social",
+                    "calendar",
+                    "flyer",
+                    "submission"
+                  ],
+                  "title": "SourceType",
+                  "description": "Kind of source an event was found in: a venue's own website, a public social post, a public calendar or feed, a flyer image, or a voluntary submission."
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri",
+                  "description": "Link back to the source listing.",
+                  "pattern": "^https?://"
+                }
+              },
+              "required": [
+                "type",
+                "url"
+              ],
+              "title": "EventSource",
+              "description": "A public source the event was found in."
+            },
+            "description": "Every source this event was found in, after deduplication."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "When this record last changed."
+          }
+        },
+        "required": [
+          "id",
+          "venue",
+          "title",
+          "performers",
+          "startsAt",
+          "timezone",
+          "price",
+          "ageRestriction",
+          "status",
+          "sources",
+          "updatedAt"
+        ],
+        "title": "Event",
+        "description": "A deduplicated event as served by the public API and MCP server, with links to its sources. Clients must ignore unknown fields: new optional fields can appear without a version bump."
+      },
+      "description": "Matching events, earliest first."
+    },
+    "truncated": {
+      "type": "boolean",
+      "description": "True when more events matched than were returned."
+    }
+  },
+  "required": [
+    "events",
+    "truncated"
+  ]
+}

@@ -1,0 +1,250 @@
+# Python for a TypeScript developer
+
+A living guide tied to the code in this folder. Each section maps a Python idea to the
+TypeScript/Node idea you already know, then points at a real line in this package.
+Run every command from `agents/ingest/`.
+
+## 1. The toolchain at a glance
+
+| You know (TS/Node) | Here (Python) | Notes |
+| --- | --- | --- |
+| nvm / `.nvmrc` | `uv python install 3.12` / `.python-version` | uv downloads and pins the interpreter too |
+| pnpm | uv | `uv add pkg` ≈ `pnpm add pkg`; `uv sync` ≈ `pnpm install` |
+| `package.json` | `pyproject.toml` | metadata, deps, *and* tool config (ESLint/tsconfig/vitest all in one file) |
+| `pnpm-lock.yaml` | `uv.lock` | commit it |
+| `node_modules/` | `.venv/` | a *virtual environment*: a private Python + its installed packages |
+| `pnpm exec x` / `npx x` | `uv run x` | runs `x` inside `.venv`, syncing first if needed |
+| ESLint + Prettier | ruff (`ruff check`, `ruff format`) | one fast tool for both |
+| `tsc --noEmit` | pyright | types are checked by a separate tool; Python itself ignores them at runtime |
+| Vitest | pytest | |
+| zod | pydantic | see section 6 |
+
+**Why a `package.json` here?** Only so Turborepo can run `codegen`/`test`/`lint` in this
+folder in the right order with the TS packages. It has no dependencies; every script just
+calls `uv run ...` (see [package.json](package.json)).
+
+### Commands
+
+```bash
+uv sync                          # install everything in pyproject.toml + uv.lock into .venv
+uv run python scripts/codegen.py # JSON Schema -> pydantic models   (pnpm codegen)
+uv run pytest                    # tests                            (pnpm test)
+uv run ruff check                # lint                             (pnpm lint, part 1)
+uv run ruff format --check       # formatting check                 (pnpm lint, part 2)
+uv run ruff check --fix && uv run ruff format   # auto-fix          (pnpm format)
+uv run pyright                   # type check                       (pnpm typecheck)
+uv run python                    # a REPL with the project importable, like `node`
+```
+
+`uv run pytest -k venue -v` runs only tests whose id contains "venue", verbosely
+(≈ `vitest -t venue`).
+
+## 2. `pyproject.toml` vs `package.json`
+
+Open [pyproject.toml](pyproject.toml):
+
+- `[project]` ≈ the top of `package.json` (`name`, `version`, `description`, `dependencies`).
+  `requires-python = ">=3.12,<3.13"` ≈ `"engines": { "node": "22.x" }`, but enforced.
+- `[dependency-groups] dev = [...]` ≈ `devDependencies`.
+- `[build-system]` says how to build a wheel (Python's tarball). Rarely touched.
+- `[tool.ruff]`, `[tool.pyright]`, `[tool.pytest.ini_options]` replace `eslint.config.js`,
+  `tsconfig.json` and `vitest.config.ts`. TOML is just a nicer INI: `[a.b]` is a nested object.
+
+Version specifiers: `pydantic>=2.14` is a floor, like `^2.14` without the ceiling. The exact
+version actually installed is in `uv.lock`.
+
+## 3. `.venv` vs `node_modules`
+
+Node looks for `node_modules` by walking up from the importing file. Python has no such
+walk: it imports from whichever interpreter is running. A virtualenv (`.venv/`) is a small
+folder with its own `python` and `site-packages/` (≈ `node_modules`). `uv run` uses it for
+you, so you never need to "activate" it. If you prefer, `source .venv/bin/activate` puts
+it on your `PATH` for the shell session (`deactivate` to undo).
+
+## 4. The `src` layout, packages and imports
+
+```
+src/greenroom_ingest/          # the importable package (name uses _, the project name uses -)
+  __init__.py                  # marks the folder as a package; runs on `import greenroom_ingest`
+  contracts/                   # GENERATED pydantic models (one module per schema)
+    __init__.py                #   re-exports them, like an index.ts barrel
+    event_candidate.py
+tests/test_contracts.py
+scripts/codegen.py
+```
+
+- A **module** is one `.py` file; a **package** is a folder with `__init__.py`. The
+  `__init__.py` is roughly `index.ts`: whatever it defines or imports is what
+  `import greenroom_ingest.contracts` exposes.
+- `uv sync` installs this project into `.venv` in *editable* mode (≈ a `workspace:` link),
+  so `import greenroom_ingest` works from tests and scripts without relative-path hacks.
+  The `src/` folder stops you from accidentally importing the un-installed copy.
+- Imports:
+  - `import json` imports a whole module (here a standard-library one, like a `node:` built-in); use it as `json.loads(...)`.
+  - `from pathlib import Path` ≈ `import { Path } from "pathlib"`.
+  - `from .event_candidate import EventCandidate` (leading dot) is a relative import inside
+    a package, like `from "./event-candidate"`. See the generated `contracts/__init__.py`.
+- `__all__ = [...]` lists the public names, a bit like explicit `export { ... }`.
+- `if __name__ == "__main__":` at the bottom of [scripts/codegen.py](scripts/codegen.py) runs
+  only when the file is executed directly, not when imported (≈ `require.main === module`).
+
+## 5. Type hints vs TypeScript types
+
+```python
+def module_name(schema_file: Path) -> str: ...          # (schemaFile: Path): string
+models: dict[str, tuple[str, str]] = {}                  # Record<string, [string, string]>
+def load_models() -> dict[str, type[BaseModel]] | None:  # ... | null
+```
+
+- Hints are **not enforced at runtime**. Python runs badly typed code happily; pyright
+  (configured `strict` in `pyproject.toml`) is what catches mistakes, just like `tsc`.
+- `None` ≈ `null`/`undefined` (Python has only one). `X | None` ≈ `X | null`.
+- `list[str]`, `dict[str, int]`, `tuple[str, int]` ≈ `string[]`, `Record<string, number>`,
+  `[string, number]`. `type[BaseModel]` ≈ `typeof BaseModel` (the class, not an instance).
+- `Any` exists and behaves like TS `any`. `json.loads` returns `Any`, like `JSON.parse`.
+- `Literal["headliner", "support"]` ≈ the union `"headliner" | "support"`.
+- Narrowing works like TS: after `if model is None: pytest.fail(...)`, pyright knows
+  `model` is not `None` (see [tests/test_contracts.py](tests/test_contracts.py)).
+  `assert x is not None` is the quick equivalent of TS's `x!`, but it also checks at runtime.
+- A `NamedTuple` (the `Case` class in the test) is a typed, immutable record.
+
+## 6. pydantic vs zod
+
+| zod | pydantic v2 |
+| --- | --- |
+| `const Venue = z.object({...})` | `class Venue(BaseModel): ...` (fields are class attributes with hints) |
+| `type Venue = z.infer<typeof Venue>` | not needed: the class *is* the type |
+| `Venue.parse(data)` | `Venue.model_validate(data)` (data already in Python types; see strict mode below) |
+| `Venue.parse(JSON.parse(text))` | `Venue.model_validate_json(text)` (use this for wire data) |
+| `Venue.safeParse(data)` | `try: ... except ValidationError as e:` |
+| `ZodError` | `pydantic.ValidationError` (`e.errors()` lists each problem) |
+| `z.string().min(1)` | `Annotated[str, Field(min_length=1)]` |
+| `.optional()` | `X \| None = None` (a default makes the field optional) |
+| `z.enum(["a","b"])` | `Literal["a", "b"]` (our choice) or an `Enum` class |
+| `z.strictObject` | `model_config = ConfigDict(extra="forbid")` |
+| `JSON.stringify(obj)` | `obj.model_dump_json(by_alias=True)` |
+
+Our models come from codegen (ADR-005). Open
+`src/greenroom_ingest/contracts/event_candidate.py` next to this list:
+
+- **One class per schema file.** The schemas `$ref` each other, so `EventCandidate` imports
+  `candidate_source`, `performer` and so on (`from . import performer`: a relative import).
+- **Every model extends `ContractModel`** ([base.py](src/greenroom_ingest/base.py), hand
+  written). It is the one place for settings shared by all models.
+- **snake_case attributes, camelCase on the wire.** `starts_at` carries `Field(alias="startsAt")`.
+  Reading uses the alias, and `serialize_by_alias=True` makes `model_dump()` and
+  `model_dump_json()` write camelCase too, so there is no `by_alias=True` to forget.
+- **Optional fields** are `X | None = None`; zod's `.optional()` becomes "may be missing".
+  Dumping writes missing ones as `null`, which the TS side would reject (it has no nulls),
+  so use `model_dump_json(exclude_none=True)` when sending.
+- **`Field` constraints.** `min_length`, `max_length`, `ge`/`le` are `Field(...)` arguments inside
+  `Annotated[...]` (≈ `z.string().min(1).max(256)`).
+- **Enums are `Literal[...]`**, a string union like in TS. `Literal["headliner", "support"]`.
+- **`extra="forbid"`** on ingest-side models (≈ `z.strictObject`): unknown keys are errors.
+  The public `Event`/`Venue` leave it off, so unknown keys are ignored (≈ plain `z.object`).
+- **`AwareDatetime` / `HttpUrl`**: a date-time must have a UTC offset, and URLs must be
+  http(s). `codegen.py` rewrites those schema fields before generating, since pydantic
+  ignores a regex `pattern` on these types.
+
+### Strict mode, and why we validate from JSON text
+
+zod never converts types: `"0.9"` is not a number. pydantic's default ("lax") mode does
+convert it, so we turn on `strict=True` in `ContractModel`. Strict mode has one surprise:
+
+```python
+from greenroom_ingest.contracts import Venue
+
+text = '{"id": "v1", ..., "updatedAt": "2026-12-06T12:00:00Z"}'
+Venue.model_validate_json(text)           # OK: pydantic parses the JSON itself
+Venue.model_validate(json.loads(text))    # ValidationError: a Python str is not a datetime
+```
+
+A JSON string is *allowed* to mean a date-time, but a Python `str` is not a `datetime` object,
+and strict mode refuses to guess. So for data that came over the wire, use
+**`model_validate_json(text)`** (≈ `schema.parse(JSON.parse(text))`, in one step and faster).
+Use `model_validate(dict)` only when the values are already real Python types.
+
+## 7. `pathlib`: paths as objects
+
+```python
+ROOT = Path(__file__).resolve().parent.parent   # dirname(dirname(abs path of this file))
+SCHEMA_DIR = ROOT.parent.parent / "packages" / "contracts" / "schema"   # `/` joins
+sorted(SCHEMA_DIR.glob("*.schema.json"))        # glob, then sort for a stable order
+schema_file.read_text(encoding="utf-8")         # fs.readFileSync(p, "utf8")
+schema_file.name, schema_file.stem, schema_file.parent   # basename, name w/o ext, dirname
+```
+
+Always resolve paths from `__file__`, never from the current working directory, so a
+script works no matter where it's launched from (the test does this for `FIXTURES_DIR`).
+
+## 8. Comprehensions
+
+A comprehension is `map` + `filter` as syntax:
+
+```python
+[f'    "{stem}": {cls},' for stem, (_mod, cls) in models.items()]   # entries.map(...)
+[n for n in names if n.startswith("E")]                            # names.filter(...)
+{p.stem: p for p in paths}                                         # dict comprehension
+```
+
+Several `for`s nest left to right (the first is the outer loop). `collect_cases()` in the
+test uses three to walk `schema dir → valid/invalid → file`, a `flatMap` chain in TS.
+`(c for c in xs)` with round brackets is a lazy *generator*, like an iterator.
+
+## 9. f-strings, `*` spreading and unpacking
+
+- `f"{schema_file.name}: missing a string 'title'"` ≈ a template literal. Any expression
+  works inside `{}`; `f"{x!r}"` shows the `repr` (debug form), `f"{n:.2f}"` formats.
+- `*CODEGEN_FLAGS` inside a list spreads it, like `...flags`. `**d` spreads a dict.
+- `for stem, (mod, cls) in models.items():` destructures, like `for (const [stem, [mod, cls]] of ...)`.
+- A leading `_` (`_mod`) means "intentionally unused", like `_` in TS.
+
+## 10. `with`: guaranteed cleanup
+
+```python
+with case.path.open(encoding="utf-8") as f:   # file is closed when the block ends,
+    data = json.load(f)                        # even if json.load raises
+```
+
+`with` calls setup/teardown hooks on an object (a *context manager*): try/finally with
+the boilerplate removed, close to TS 5.2's `using`. `pytest.raises(ValidationError)` is
+also a context manager: it fails the test unless the block raises that error.
+
+## 11. Decorators
+
+`@something` above a function passes the function to `something` and uses what comes back.
+In the test:
+
+```python
+@pytest.mark.skipif(MODELS is None, reason="no generated models yet: run `pnpm codegen`")
+@pytest.mark.parametrize("case", CASES, ids=case_id)
+def test_fixture(case: Case) -> None: ...
+```
+
+`parametrize` generates one test per fixture file (≈ `test.each(CASES)`) and `ids=case_id`
+gives each a readable name such as `event-candidate/invalid/naive-start`. `skipif` marks
+the whole set as skipped, with a reason, when there is nothing to test yet.
+
+pytest discovers tests by name: files `test_*.py`, functions `test_*`. Plain `assert` is the
+assertion library; on failure pytest shows both sides (no `expect(...).toBe(...)` needed).
+
+## 12. Errors and exits
+
+- `raise SystemExit("message")` prints to stderr and exits with code 1; `sys.exit(code)`
+  ≈ `process.exit(code)`.
+- `subprocess.run([...], check=True)` ≈ `execFileSync` that throws on a non-zero exit.
+- Catch by type: `except ModuleNotFoundError:` (≈ `catch (e) { if (!(e instanceof X)) throw e }`).
+
+## Try this
+
+1. `uv run python` then:
+   `from pathlib import Path; p = Path("scripts/codegen.py"); p.stem, p.suffix, p.parent`.
+2. Once schemas exist, in the REPL:
+   `from greenroom_ingest.contracts import EventCandidate; EventCandidate.model_json_schema()`
+   prints pydantic's own view of the schema. Compare it with the zod-emitted one.
+3. Make a candidate with a naive `startsAt` (no `Z`/offset) and call `model_validate_json` on it.
+   Read `e.errors()` from the `ValidationError` and compare with a `ZodError`'s `issues`.
+4. Break a type on purpose in `scripts/codegen.py` (e.g. `def module_name(schema_file: Path) -> int:`)
+   and run `uv run pyright`. Then revert.
+5. Rewrite `collect_cases()` with plain nested `for` loops and `cases.append(...)`. Which do
+   you find easier to read?

@@ -4,11 +4,20 @@
   "description": "Regional live-music guide: AI ingest agent, search/calendar web app and public MCP server.",
   "packageManager": "pnpm@12.26.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "scripts": {
     "dev": "pnpm --filter @greenroom/web dev",
-    "build": "pnpm -r build",
-    "lint": "pnpm -r lint"
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "codegen": "turbo run codegen",
+    "codegen:check": "turbo run codegen && { git diff --exit-code -- packages/contracts/schema agents/ingest/src/greenroom_ingest/contracts && test -z \"$(git ls-files --others --exclude-standard -- packages/contracts/schema agents/ingest/src/greenroom_ingest/contracts)\"; } || { echo 'Generated contract files differ from the commit (or codegen failed): run pnpm codegen and commit the result.' >&2; git status --short -- packages/contracts/schema agents/ingest/src/greenroom_ingest/contracts >&2; exit 1; }",
+    "format": "turbo run format && prettier --write \"*.{json,md,yaml,yml}\" .github"
+  },
+  "devDependencies": {
+    "prettier": "catalog:",
+    "turbo": "catalog:"
   }
 }

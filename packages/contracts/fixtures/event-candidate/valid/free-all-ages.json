@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "1",
+  "candidateKey": "social:posts.example.net:low-lantern-choir-8812",
+  "ingestRunId": "run-2027-08-20-19ab",
+  "source": {
+    "type": "social",
+    "url": "https://posts.example.net/low-lantern-choir/8812",
+    "fetchedAt": "2027-08-20T12:10:00Z",
+    "snapshotKey": "snapshots/2027-08-20/social/8812.json"
+  },
+  "venue": {
+    "name": "Riverside Pavilion at Example Park",
+    "address": "Example Park, Asheville, NC"
+  },
+  "title": "Low Lantern Choir — Free Sunday Afternoon Set",
+  "performers": [
+    {
+      "name": "Low Lantern Choir",
+      "role": "headliner"
+    }
+  ],
+  "startsAt": "2027-08-29T15:00:00-04:00",
+  "endsAt": "2027-08-29T17:00:00-04:00",
+  "timezone": "America/New_York",
+  "price": {
+    "isFree": true,
+    "currency": "USD"
+  },
+  "ageRestriction": "all_ages",
+  "status": "scheduled",
+  "genres": ["folk"],
+  "confidence": 0.85,
+  "uncertainFields": [],
+  "extractedBy": {
+    "agent": "social_calendar",
+    "model": "example-small-model-v1"
+  }
+}

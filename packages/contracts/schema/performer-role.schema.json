@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/performer-role.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "PerformerRole",
+  "description": "Billing position of a performer on the night.",
+  "type": "string",
+  "enum": [
+    "headliner",
+    "support"
+  ]
+}

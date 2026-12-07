@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/extracted-by.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "ExtractedBy",
+  "description": "Which agent and model produced the candidate, for evals and cost attribution.",
+  "type": "object",
+  "properties": {
+    "agent": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Specialist agent name, for example venue_site."
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Model id used for extraction."
+    }
+  },
+  "required": [
+    "agent",
+    "model"
+  ],
+  "additionalProperties": false
+}

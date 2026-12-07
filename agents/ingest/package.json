@@ -1,0 +1,13 @@
+{
+  "name": "@greenroom/ingest",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shim so Turborepo can run the Python ingest package's tasks. Python dependencies live in pyproject.toml and are managed by uv (ADR-002).",
+  "scripts": {
+    "codegen": "uv run python scripts/codegen.py",
+    "test": "uv run pytest",
+    "lint": "uv run ruff check && uv run ruff format --check",
+    "format": "uv run ruff check --fix && uv run ruff format",
+    "typecheck": "uv run pyright"
+  }
+}

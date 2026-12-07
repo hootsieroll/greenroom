@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/age-restriction.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "AgeRestriction",
+  "description": "Minimum age for entry. Use \"unknown\" when the source does not say.",
+  "type": "string",
+  "enum": [
+    "all_ages",
+    "18_plus",
+    "21_plus",
+    "unknown"
+  ]
+}

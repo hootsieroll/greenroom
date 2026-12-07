@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/event-status.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "EventStatus",
+  "description": "Whether the show is going ahead as listed.",
+  "type": "string",
+  "enum": [
+    "scheduled",
+    "cancelled",
+    "postponed",
+    "sold_out"
+  ]
+}

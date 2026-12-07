@@ -1,5 +1,38 @@
-# TypeScript workspace packages. The Python agent (agents/ingest) is managed by uv, not pnpm.
+# Workspace members. agents/* holds Python packages managed by uv; each has a
+# dependency-free package.json shim so Turborepo can order its tasks (ADR-002).
 packages:
   - apps/*
   - packages/*
   - infra
+  - agents/*
+
+# Dependencies allowed to run install scripts (pnpm blocks them by default).
+# esbuild (used by tsx and vitest) checks its platform binary on install.
+allowBuilds:
+  esbuild: true
+
+# One version of each shared tool across the workspace (ADR-002). Packages
+# reference these with `"<name>": "catalog:"`; bump them here, in one place.
+catalog:
+  "@eslint/js": ^10.0.1
+  "@types/node": ^22
+  eslint: ^10.16.0
+  prettier: 3.10.2
+  tsx: 4.23.15
+  turbo: 2.11.14
+  # Stay on TypeScript 5.x until apps/web and the rest are ready for 6/7.
+  typescript: ^5.9
+  typescript-eslint: ^8.74.0
+  vitest: 5.1.2
+  zod: 4.6.7
+
+# pnpm holds back releases younger than its minimum release age; these pinned
+# versions are allowed through on purpose.
+minimumReleaseAgeExclude:
+  - "@turbo/darwin-64@2.11.14"
+  - "@turbo/darwin-arm64@2.11.14"
+  - "@turbo/linux-64@2.11.14"
+  - "@turbo/linux-arm64@2.11.14"
+  - "@turbo/windows-64@2.11.14"
+  - "@turbo/windows-arm64@2.11.14"
+  - turbo@2.11.14

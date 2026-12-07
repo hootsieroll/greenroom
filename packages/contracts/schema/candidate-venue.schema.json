@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/candidate-venue.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "CandidateVenue",
+  "description": "The venue as the agent saw it. Matching to a known venue may happen later.",
+  "type": "object",
+  "properties": {
+    "venueId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Greenroom venue id, only when the agent matched a known venue."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Venue name as published."
+    },
+    "address": {
+      "type": "string",
+      "maxLength": 300,
+      "description": "Address as published, if shown."
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "additionalProperties": false
+}

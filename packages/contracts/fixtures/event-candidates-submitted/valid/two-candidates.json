@@ -1,0 +1,99 @@
+{
+  "schemaVersion": "1",
+  "messageId": "3f0c2a5e-8d1b-4c7a-9e21-5b6f0d4a7c13",
+  "ingestRunId": "run-2027-01-15-a1b2",
+  "candidates": [
+    {
+      "schemaVersion": "1",
+      "candidateKey": "venue_site:hollow-lantern.example.com:evt-4471",
+      "ingestRunId": "run-2027-01-15-a1b2",
+      "source": {
+        "type": "venue_site",
+        "url": "https://hollow-lantern.example.com/calendar/evt-4471",
+        "fetchedAt": "2027-01-15T06:02:11Z",
+        "snapshotKey": "snapshots/2027-01-15/hollow-lantern/9f2c.html"
+      },
+      "venue": {
+        "venueId": "ven_hollow_lantern",
+        "name": "The Hollow Lantern",
+        "address": "100 Example St, Asheville, NC 28801"
+      },
+      "title": "The Static Orchards with Juniper Kite",
+      "performers": [
+        {
+          "name": "The Static Orchards",
+          "role": "headliner"
+        },
+        {
+          "name": "Juniper Kite",
+          "role": "support"
+        }
+      ],
+      "startsAt": "2027-02-12T21:00:00-05:00",
+      "doorsAt": "2027-02-12T20:00:00-05:00",
+      "timezone": "America/New_York",
+      "price": {
+        "isFree": false,
+        "min": 15,
+        "max": 20,
+        "currency": "USD",
+        "notes": "$15 adv / $20 dos"
+      },
+      "ageRestriction": "21_plus",
+      "status": "scheduled",
+      "ticketUrl": "https://tickets.example.com/hollow-lantern/evt-4471",
+      "description": "Fuzzy orchard-pop from the mountains, plus an opening set from Juniper Kite.",
+      "genres": ["indie rock", "dream pop"],
+      "confidence": 0.94,
+      "uncertainFields": [],
+      "extractedBy": {
+        "agent": "venue_site",
+        "model": "example-small-model-v1"
+      }
+    },
+    {
+      "schemaVersion": "1",
+      "candidateKey": "venue_site:hollow-lantern.example.com:evt-4472",
+      "ingestRunId": "run-2027-01-15-a1b2",
+      "source": {
+        "type": "venue_site",
+        "url": "https://hollow-lantern.example.com/calendar/evt-4471",
+        "fetchedAt": "2027-01-15T06:02:11Z",
+        "snapshotKey": "snapshots/2027-01-15/hollow-lantern/9f2c.html"
+      },
+      "venue": {
+        "venueId": "ven_hollow_lantern",
+        "name": "The Hollow Lantern",
+        "address": "100 Example St, Asheville, NC 28801"
+      },
+      "title": "Juniper Kite Album Release",
+      "performers": [
+        {
+          "name": "Juniper Kite",
+          "role": "headliner"
+        }
+      ],
+      "startsAt": "2027-02-13T21:00:00-05:00",
+      "doorsAt": "2027-02-13T20:00:00-05:00",
+      "timezone": "America/New_York",
+      "price": {
+        "isFree": false,
+        "min": 15,
+        "max": 20,
+        "currency": "USD",
+        "notes": "$15 adv / $20 dos"
+      },
+      "ageRestriction": "21_plus",
+      "status": "scheduled",
+      "ticketUrl": "https://tickets.example.com/hollow-lantern/evt-4471",
+      "description": "Fuzzy orchard-pop from the mountains, plus an opening set from Juniper Kite.",
+      "genres": ["indie rock", "dream pop"],
+      "confidence": 0.94,
+      "uncertainFields": [],
+      "extractedBy": {
+        "agent": "venue_site",
+        "model": "example-small-model-v1"
+      }
+    }
+  ]
+}

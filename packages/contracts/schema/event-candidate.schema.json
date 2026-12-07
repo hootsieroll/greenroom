@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/event-candidate.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "EventCandidate",
+  "description": "What an ingest agent believes it found at one source. Not yet a deduplicated event. Unknown is a valid answer: leave optional fields out rather than inventing data.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1",
+      "description": "Contract major version. Always \"1\" in v1; bumped only for breaking changes."
+    },
+    "candidateKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Stable hash of the source and the source's own identity for the event. Resubmitting the same key is idempotent."
+    },
+    "ingestRunId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Ingest run that produced this candidate."
+    },
+    "source": {
+      "$ref": "candidate-source.schema.json"
+    },
+    "venue": {
+      "$ref": "candidate-venue.schema.json"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "Event title as published."
+    },
+    "performers": {
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "$ref": "performer.schema.json"
+      },
+      "description": "Acts on the bill; empty if none are named."
+    },
+    "startsAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+      "description": "Show start time, with UTC offset."
+    },
+    "doorsAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+      "description": "Doors time, with UTC offset, if published."
+    },
+    "endsAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+      "description": "End time, with UTC offset, if published."
+    },
+    "timezone": {
+      "type": "string",
+      "pattern": "^(?:UTC|[A-Za-z]+(?:\\/[A-Za-z0-9_+-]+)+)$",
+      "description": "IANA time zone name, for example America/New_York."
+    },
+    "price": {
+      "$ref": "price.schema.json"
+    },
+    "ageRestriction": {
+      "$ref": "age-restriction.schema.json"
+    },
+    "status": {
+      "$ref": "event-status.schema.json"
+    },
+    "ticketUrl": {
+      "type": "string",
+      "format": "uri",
+      "description": "Where to buy tickets, if published.",
+      "pattern": "^https?://"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 5000,
+      "description": "Event description as published."
+    },
+    "genres": {
+      "maxItems": 10,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 50
+      },
+      "description": "Genres, lower case, if the source names them."
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Overall extraction confidence from 0 (guess) to 1 (certain)."
+    },
+    "uncertainFields": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "Field paths the agent inferred rather than read, for example \"startsAt\" when a flyer shows no year. Empty when nothing was guessed."
+    },
+    "extractedBy": {
+      "$ref": "extracted-by.schema.json"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "candidateKey",
+    "ingestRunId",
+    "source",
+    "venue",
+    "title",
+    "performers",
+    "startsAt",
+    "timezone",
+    "price",
+    "ageRestriction",
+    "status",
+    "confidence",
+    "uncertainFields",
+    "extractedBy"
+  ],
+  "additionalProperties": false
+}

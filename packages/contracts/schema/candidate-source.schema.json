@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/candidate-source.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "CandidateSource",
+  "description": "Where a candidate came from.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "$ref": "source-type.schema.json"
+    },
+    "url": {
+      "type": "string",
+      "format": "uri",
+      "description": "Page, post, calendar entry or image the event was read from.",
+      "pattern": "^https?://"
+    },
+    "fetchedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+      "description": "When the agent fetched the source."
+    },
+    "snapshotKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "description": "S3 key of the raw snapshot saved for replay and evals."
+    }
+  },
+  "required": [
+    "type",
+    "url",
+    "fetchedAt",
+    "snapshotKey"
+  ],
+  "additionalProperties": false
+}

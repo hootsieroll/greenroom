@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/address.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "Address",
+  "description": "Postal address of a venue (United States only in v1).",
+  "type": "object",
+  "properties": {
+    "street": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Street address, for example 12 Example Ave."
+    },
+    "city": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "City or town."
+    },
+    "region": {
+      "type": "string",
+      "pattern": "^[A-Z]{2}$",
+      "description": "Two-letter US state code, for example NC."
+    },
+    "postalCode": {
+      "type": "string",
+      "pattern": "^\\d{5}(?:-\\d{4})?$",
+      "description": "US ZIP code."
+    }
+  },
+  "required": [
+    "city",
+    "region"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/source-type.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "SourceType",
+  "description": "Kind of source an event was found in: a venue's own website, a public social post, a public calendar or feed, a flyer image, or a voluntary submission.",
+  "type": "string",
+  "enum": [
+    "venue_site",
+    "social",
+    "calendar",
+    "flyer",
+    "submission"
+  ]
+}

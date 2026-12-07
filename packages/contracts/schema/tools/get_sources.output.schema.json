@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/tools/get_sources.output.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "GetSourcesOutput",
+  "description": "Result of get_sources.",
+  "type": "object",
+  "properties": {
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sourceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Greenroom's id for this source."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "venue_site",
+              "social",
+              "calendar",
+              "flyer",
+              "submission"
+            ],
+            "title": "SourceType",
+            "description": "Kind of source an event was found in: a venue's own website, a public social post, a public calendar or feed, a flyer image, or a voluntary submission."
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Where to fetch the source.",
+            "pattern": "^https?://"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Human-readable source name."
+          },
+          "venueId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Venue this source belongs to, if it covers a single venue."
+          },
+          "lastFetchedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "When the source was last fetched, if ever."
+          },
+          "lastContentHash": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Content hash from the last fetch. Skip extraction when unchanged."
+          }
+        },
+        "required": [
+          "sourceId",
+          "type",
+          "url",
+          "name"
+        ],
+        "title": "SourceRecord",
+        "description": "A source the ingest agents should check."
+      },
+      "description": "Matching sources."
+    }
+  },
+  "required": [
+    "sources"
+  ]
+}

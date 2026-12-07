@@ -1,0 +1,14 @@
+{
+  "id": "ven_hollow_lantern",
+  "slug": "the-hollow-lantern",
+  "name": "The Hollow Lantern",
+  "address": {
+    "street": "100 Example St",
+    "city": "Asheville",
+    "region": "NC",
+    "postalCode": "28801"
+  },
+  "timezone": "Eastern Time",
+  "websiteUrl": "https://hollow-lantern.example.com/",
+  "updatedAt": "2027-01-15T06:05:00Z"
+}

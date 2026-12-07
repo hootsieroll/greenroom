@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/event.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "Event",
+  "description": "A deduplicated event as served by the public API and MCP server, with links to its sources. Clients must ignore unknown fields: new optional fields can appear without a version bump.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Greenroom's stable event id."
+    },
+    "venue": {
+      "$ref": "venue.schema.json"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "Event title."
+    },
+    "performers": {
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "$ref": "event-performer.schema.json"
+      },
+      "description": "Acts on the bill."
+    },
+    "startsAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+      "description": "Show start time, with UTC offset."
+    },
+    "doorsAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+      "description": "Doors time, with UTC offset, if known."
+    },
+    "endsAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+      "description": "End time, with UTC offset, if known."
+    },
+    "timezone": {
+      "type": "string",
+      "pattern": "^(?:UTC|[A-Za-z]+(?:\\/[A-Za-z0-9_+-]+)+)$",
+      "description": "IANA time zone name, for example America/New_York."
+    },
+    "price": {
+      "$ref": "event-price.schema.json"
+    },
+    "ageRestriction": {
+      "$ref": "age-restriction.schema.json"
+    },
+    "status": {
+      "$ref": "event-status.schema.json"
+    },
+    "ticketUrl": {
+      "type": "string",
+      "format": "uri",
+      "description": "Where to buy tickets.",
+      "pattern": "^https?://"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 5000,
+      "description": "Event description."
+    },
+    "genres": {
+      "maxItems": 10,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 50
+      },
+      "description": "Genres, lower case."
+    },
+    "sources": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "$ref": "event-source.schema.json"
+      },
+      "description": "Every source this event was found in, after deduplication."
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+      "description": "When this record last changed."
+    }
+  },
+  "required": [
+    "id",
+    "venue",
+    "title",
+    "performers",
+    "startsAt",
+    "timezone",
+    "price",
+    "ageRestriction",
+    "status",
+    "sources",
+    "updatedAt"
+  ]
+}

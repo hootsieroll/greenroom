@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/tools/get_sources.input.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "GetSourcesInput",
+  "description": "List the sources to check in an ingest run.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": [
+        "venue_site",
+        "social",
+        "calendar",
+        "flyer",
+        "submission"
+      ],
+      "title": "SourceType",
+      "description": "Kind of source an event was found in: a venue's own website, a public social post, a public calendar or feed, a flyer image, or a voluntary submission."
+    },
+    "venueId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Only sources for this venue."
+    },
+    "dueOnly": {
+      "type": "boolean",
+      "description": "When true, only sources due for a fetch. The server treats a missing value as false."
+    }
+  },
+  "additionalProperties": false
+}

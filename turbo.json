@@ -1,0 +1,34 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "tasks": {
+    "codegen": {
+      "outputs": ["schema/**", "src/greenroom_ingest/contracts/**"]
+    },
+    "build": {
+      "dependsOn": ["^build", "codegen"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["^build", "codegen"]
+    },
+    "lint": {},
+    "test": {
+      "dependsOn": ["^build", "codegen"]
+    },
+    "format": {
+      "cache": false
+    },
+    "@greenroom/contracts#codegen": {
+      "inputs": ["src/**", "scripts/**", "package.json", "tsconfig.json"],
+      "outputs": ["schema/**"]
+    },
+    "@greenroom/ingest#codegen": {
+      "dependsOn": ["@greenroom/contracts#codegen"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/contracts/schema/**"],
+      "outputs": ["src/greenroom_ingest/contracts/**"]
+    },
+    "@greenroom/ingest#test": {
+      "dependsOn": ["@greenroom/ingest#codegen"]
+    }
+  }
+}

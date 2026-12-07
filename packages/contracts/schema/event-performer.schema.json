@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/event-performer.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "EventPerformer",
+  "description": "One act on the bill of a public event.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Performer or band name as published."
+    },
+    "role": {
+      "$ref": "performer-role.schema.json"
+    }
+  },
+  "required": [
+    "name",
+    "role"
+  ]
+}

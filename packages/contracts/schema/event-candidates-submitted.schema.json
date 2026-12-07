@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/event-candidates-submitted.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "EventCandidatesSubmitted",
+  "description": "SQS message sent by the submit_event_candidates tool to the ingest worker.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1",
+      "description": "Contract major version. Always \"1\" in v1; bumped only for breaking changes."
+    },
+    "messageId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "Unique id of this message, set by the submit tool."
+    },
+    "ingestRunId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Ingest run that produced the candidates."
+    },
+    "candidates": {
+      "minItems": 1,
+      "maxItems": 25,
+      "type": "array",
+      "items": {
+        "$ref": "event-candidate.schema.json"
+      },
+      "description": "Between 1 and 25 candidates."
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "messageId",
+    "ingestRunId",
+    "candidates"
+  ],
+  "additionalProperties": false
+}

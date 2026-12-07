@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/event-source.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "EventSource",
+  "description": "A public source the event was found in.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "$ref": "source-type.schema.json"
+    },
+    "url": {
+      "type": "string",
+      "format": "uri",
+      "description": "Link back to the source listing.",
+      "pattern": "^https?://"
+    }
+  },
+  "required": [
+    "type",
+    "url"
+  ]
+}

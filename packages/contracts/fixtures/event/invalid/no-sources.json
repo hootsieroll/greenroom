@@ -1,0 +1,44 @@
+{
+  "id": "evt_01",
+  "venue": {
+    "id": "ven_hollow_lantern",
+    "slug": "the-hollow-lantern",
+    "name": "The Hollow Lantern",
+    "address": {
+      "street": "100 Example St",
+      "city": "Asheville",
+      "region": "NC",
+      "postalCode": "28801"
+    },
+    "timezone": "America/New_York",
+    "websiteUrl": "https://hollow-lantern.example.com/",
+    "updatedAt": "2027-01-15T06:05:00Z"
+  },
+  "title": "The Static Orchards with Juniper Kite",
+  "performers": [
+    {
+      "name": "The Static Orchards",
+      "role": "headliner"
+    },
+    {
+      "name": "Juniper Kite",
+      "role": "support"
+    }
+  ],
+  "startsAt": "2027-02-12T21:00:00-05:00",
+  "doorsAt": "2027-02-12T20:00:00-05:00",
+  "timezone": "America/New_York",
+  "price": {
+    "isFree": false,
+    "min": 15,
+    "max": 20,
+    "currency": "USD",
+    "notes": "$15 adv / $20 dos"
+  },
+  "ageRestriction": "21_plus",
+  "status": "scheduled",
+  "ticketUrl": "https://tickets.example.com/hollow-lantern/evt-4471",
+  "genres": ["indie rock", "dream pop"],
+  "sources": [],
+  "updatedAt": "2027-01-15T06:10:00Z"
+}

@@ -1,0 +1,15 @@
+# Generated: written by codegen, checked by CI, never formatted by hand.
+packages/contracts/schema/
+agents/ingest/src/greenroom_ingest/contracts/
+
+# Build output and caches
+node_modules/
+dist/
+build/
+coverage/
+.next/
+out/
+cdk.out/
+.turbo/
+pnpm-lock.yaml
+uv.lock

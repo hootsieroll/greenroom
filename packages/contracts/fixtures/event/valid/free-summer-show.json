@@ -1,0 +1,38 @@
+{
+  "id": "evt_02",
+  "venue": {
+    "id": "ven_millrace",
+    "slug": "millrace-social-club",
+    "name": "Millrace Social Club",
+    "address": {
+      "street": "100 Example St",
+      "city": "Asheville",
+      "region": "NC",
+      "postalCode": "28801"
+    },
+    "timezone": "America/New_York",
+    "updatedAt": "2027-01-15T06:05:00Z"
+  },
+  "title": "Low Lantern Choir",
+  "performers": [
+    {
+      "name": "Low Lantern Choir",
+      "role": "headliner"
+    }
+  ],
+  "startsAt": "2027-08-29T15:00:00-04:00",
+  "timezone": "America/New_York",
+  "price": {
+    "isFree": true,
+    "currency": "USD"
+  },
+  "ageRestriction": "all_ages",
+  "status": "scheduled",
+  "sources": [
+    {
+      "type": "social",
+      "url": "https://posts.example.net/low-lantern-choir/8812"
+    }
+  ],
+  "updatedAt": "2027-08-20T12:15:00Z"
+}

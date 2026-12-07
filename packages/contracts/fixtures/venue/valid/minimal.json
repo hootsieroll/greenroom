@@ -1,0 +1,11 @@
+{
+  "id": "ven_tinderbox_hall",
+  "slug": "tinderbox-hall",
+  "name": "Tinderbox Hall",
+  "address": {
+    "city": "Asheville",
+    "region": "NC"
+  },
+  "timezone": "America/New_York",
+  "updatedAt": "2027-03-01T06:05:00-05:00"
+}

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "1",
+  "candidateKey": "flyer:snapshots/2027-06-02/flyers/c71e.jpg",
+  "ingestRunId": "run-2027-06-02-77fe",
+  "source": {
+    "type": "flyer",
+    "url": "https://uploads.example.com/flyers/c71e.jpg",
+    "fetchedAt": "2027-06-02T13:45:00Z",
+    "snapshotKey": "snapshots/2027-06-02/flyers/c71e.jpg"
+  },
+  "venue": {
+    "name": "Millrace Social Club"
+  },
+  "title": "Marrow & Moth Summer Stomp",
+  "performers": [
+    {
+      "name": "Marrow & Moth",
+      "role": "headliner"
+    }
+  ],
+  "startsAt": "2027-07-17T20:00:00-04:00",
+  "timezone": "America/New_York",
+  "price": {
+    "isFree": false,
+    "currency": "USD",
+    "notes": "Cover at the door"
+  },
+  "ageRestriction": "unknown",
+  "status": "scheduled",
+  "confidence": 0.62,
+  "uncertainFields": ["startsAt", "venue.name"],
+  "extractedBy": {
+    "agent": "flyer",
+    "model": "example-multimodal-model-v1"
+  }
+}
