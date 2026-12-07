@@ -1,0 +1,73 @@
+name: Infra diff
+
+# Shows what a pull request would change in AWS: `cdk diff` against the deployed stacks,
+# written to the job summary. Uses the read-only PR role (infra/README.md).
+on:
+  pull_request:
+    paths:
+      - "infra/**"
+      - "packages/contracts/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/infra-diff.yml"
+
+permissions:
+  contents: read
+  id-token: write # OIDC token for aws-actions/configure-aws-credentials
+
+concurrency:
+  group: infra-diff-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  diff:
+    runs-on: ubuntu-latest
+    # Pull requests from forks and Dependabot get no OIDC token and no secrets, and the PR
+    # role trusts only this repository: skip the job instead of failing it.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    env:
+      GREENROOM_BUDGET_EMAIL: ${{ secrets.GREENROOM_BUDGET_EMAIL }}
+    steps:
+      - name: Check required settings
+        env:
+          ROLE_ARN: ${{ vars.AWS_PR_ROLE_ARN }}
+        run: |
+          [ -n "$ROLE_ARN" ] || { echo "::error::Repository variable AWS_PR_ROLE_ARN is not set."; exit 1; }
+          [ -n "$GREENROOM_BUDGET_EMAIL" ] || { echo "::error::Actions secret GREENROOM_BUDGET_EMAIL is not set."; exit 1; }
+
+      - uses: actions/checkout@v4
+
+      # Version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PR_ROLE_ARN }}
+          role-session-name: greenroom-infra-diff-${{ github.run_id }}
+          aws-region: us-east-1
+
+      # --method=template: the PR role can reach only the CDK lookup role, which cannot
+      # create change sets. cdk diff exits 0 when there are differences.
+      - name: cdk diff
+        run: |
+          set -o pipefail
+          pnpm --filter @greenroom/infra exec cdk diff --all --method=template --no-color 2>&1 | tee "$RUNNER_TEMP/cdk-diff.txt"
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## cdk diff"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/cdk-diff.txt" 2>/dev/null || echo "(no output)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

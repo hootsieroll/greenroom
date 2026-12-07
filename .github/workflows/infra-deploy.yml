@@ -1,0 +1,64 @@
+name: Infra deploy
+
+# Deploys every CDK stack from main with the deploy role, which can only assume the CDK
+# bootstrap roles (infra/README.md).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - "packages/contracts/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/infra-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC token for aws-actions/configure-aws-credentials
+
+# One deploy at a time, and never cancel one halfway through a CloudFormation update.
+concurrency:
+  group: infra-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # No `environment:` key: it would change the OIDC sub claim to
+    # repo:…:environment:<name>, which the deploy role does not trust.
+    # The role trusts refs/heads/main only, so a manual run from another branch fails at
+    # the AWS step; refuse it up front with a clearer message.
+    if: github.ref == 'refs/heads/main'
+    env:
+      GREENROOM_BUDGET_EMAIL: ${{ secrets.GREENROOM_BUDGET_EMAIL }}
+    steps:
+      - name: Check required settings
+        env:
+          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          [ -n "$ROLE_ARN" ] || { echo "::error::Repository variable AWS_DEPLOY_ROLE_ARN is not set."; exit 1; }
+          [ -n "$GREENROOM_BUDGET_EMAIL" ] || { echo "::error::Actions secret GREENROOM_BUDGET_EMAIL is not set."; exit 1; }
+
+      - uses: actions/checkout@v4
+
+      # Version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Gate the deploy on the stack's own tests (trust policies, budget, cdk-nag).
+      - run: pnpm --filter @greenroom/infra test
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: greenroom-infra-deploy-${{ github.run_id }}
+          aws-region: us-east-1
+
+      - name: cdk deploy
+        run: pnpm --filter @greenroom/infra exec cdk deploy --all --require-approval never --no-color

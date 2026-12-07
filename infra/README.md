@@ -101,21 +101,27 @@ this, GitHub Actions deploys through the roles this stack creates.
      --query "Stacks[0].Outputs" --output table
    ```
 
-## How GitHub Actions will use the roles
+## How GitHub Actions uses the roles
 
-Workflows come later. Each job that needs AWS asks GitHub for an OIDC token
-(`permissions: id-token: write`) and exchanges it for short-lived credentials with
-`aws-actions/configure-aws-credentials`, passing `role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}`
-(push to `main`) or `${{ vars.AWS_PR_ROLE_ARN }}` (pull requests) and `aws-region: us-east-1`.
-No access keys are stored anywhere.
+Each workflow job that needs AWS asks GitHub for an OIDC token (`permissions: id-token: write`)
+and exchanges it for short-lived credentials with `aws-actions/configure-aws-credentials` in
+`us-east-1`. No access keys are stored anywhere.
 
-- **Deploy (push to `main`)**: `cdk deploy` with the deploy role; the CDK CLI then assumes the
-  bootstrap deploy and publishing roles itself.
-- **Pull requests**: `cdk diff --method=template` with the PR role. The PR role can reach only
-  the lookup role, which cannot create change sets, so the default (`auto`) method would try the
-  deploy role and fall back anyway.
-- Workflows also need the budget email to synth: store it as an Actions **secret**
-  (`GREENROOM_BUDGET_EMAIL`) and expose it as an env var.
+| Workflow                                                    | Trigger                                                             | Role                       | Runs                                                          |
+| ----------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------- |
+| [`infra-diff.yml`](../.github/workflows/infra-diff.yml)     | pull request touching `infra/**`, `packages/contracts/**`, lockfile | `vars.AWS_PR_ROLE_ARN`     | `cdk diff --all --method=template` → job summary              |
+| [`infra-deploy.yml`](../.github/workflows/infra-deploy.yml) | push to `main` on the same paths, or manual run                     | `vars.AWS_DEPLOY_ROLE_ARN` | infra tests, then `cdk deploy --all --require-approval never` |
+
+- **Deploy**: the deploy role can only assume the CDK bootstrap roles; the CDK CLI assumes the
+  deploy and publishing roles itself. Runs are serialized (`concurrency: infra-deploy`) and never
+  cancelled mid-update. A manual run from any branch but `main` is skipped, since the role trusts
+  only `refs/heads/main`.
+- **Diff**: `--method=template` because the PR role reaches only the lookup role, which cannot
+  create change sets. Pull requests from forks and Dependabot get no OIDC token or secrets, so
+  the job is skipped for them.
+- Both workflows synth the app, so they need the budget email: an Actions **secret**
+  `GREENROOM_BUDGET_EMAIL`, exposed as an env var. Each job fails early with a clear error if
+  the secret or its role variable is missing.
 
 The `sub` claims assume GitHub's default claim format and no deployment environments. If a
 workflow later uses `environment:`, the `sub` becomes `repo:…:environment:<name>` and the trust
