@@ -110,7 +110,8 @@ flowchart LR
 
 2. **Typed contract** (`packages/contracts`).
    - JSON Schema is the source of truth for `EventCandidate`, `Venue` and the tool
-     inputs and outputs. It generates TypeScript types and zod validators, and Python
+     inputs and outputs. (ADR-005 refines this: the schemas are authored in zod and the
+     JSON Schema is generated from them.) It generates TypeScript types and zod validators, and Python
      pydantic models. Every message carries a `schemaVersion`.
    - The agent speaks only **MCP**, through **AgentCore Gateway** (IAM inbound auth):
      - `lookup_events` and `get_sources` are read tools, backed by Lambdas in the VPC.
