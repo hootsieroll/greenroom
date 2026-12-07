@@ -18,6 +18,10 @@
     "format": {
       "cache": false
     },
+    "synth": {
+      "cache": false,
+      "passThroughEnv": ["GREENROOM_BUDGET_EMAIL", "CDK_DEFAULT_*", "AWS_*"]
+    },
     "@greenroom/contracts#codegen": {
       "inputs": ["src/**", "scripts/**", "package.json", "tsconfig.json"],
       "outputs": ["schema/**"]

@@ -1,0 +1,10 @@
+{
+  // Type-check only: the CDK app runs from source through tsx (see cdk.json),
+  // so nothing is compiled to dist/.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["bin", "lib", "test", "vitest.config.ts", "eslint.config.js"]
+}

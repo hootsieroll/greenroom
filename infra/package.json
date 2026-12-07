@@ -1,0 +1,33 @@
+{
+  "name": "@greenroom/infra",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AWS CDK app: one stack per concern (ADR-001). First stack: GreenroomCi.",
+  "type": "module",
+  "scripts": {
+    "cdk": "cdk",
+    "synth": "cdk synth",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "aws-cdk-lib": "catalog:",
+    "cdk-nag": "catalog:",
+    "constructs": "catalog:"
+  },
+  "devDependencies": {
+    "@eslint/js": "catalog:",
+    "@types/node": "catalog:",
+    "aws-cdk": "catalog:",
+    "eslint": "catalog:",
+    "prettier": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:",
+    "vitest": "catalog:"
+  }
+}

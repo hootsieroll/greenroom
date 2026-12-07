@@ -1,0 +1,53 @@
+import { App, Tags, Validations } from "aws-cdk-lib";
+import { AwsSolutionsChecks } from "cdk-nag";
+import { GreenroomCiStack } from "./ci-stack.js";
+
+export const REGION = "us-east-1";
+export const BUDGET_EMAIL_CONTEXT_KEY = "budgetEmail";
+export const BUDGET_EMAIL_ENV_VAR = "GREENROOM_BUDGET_EMAIL";
+
+export interface BuildAppOptions {
+  /** Environment to read GREENROOM_BUDGET_EMAIL and CDK_DEFAULT_* from. Defaults to process.env. */
+  readonly env?: NodeJS.ProcessEnv;
+}
+
+/**
+ * The budget alert address comes from `-c budgetEmail=…` or GREENROOM_BUDGET_EMAIL,
+ * never from the repo (it is public).
+ */
+export function resolveBudgetEmail(app: App, env: NodeJS.ProcessEnv): string {
+  const fromContext: unknown = app.node.tryGetContext(BUDGET_EMAIL_CONTEXT_KEY);
+  const email = (typeof fromContext === "string" ? fromContext : env[BUDGET_EMAIL_ENV_VAR])?.trim();
+  if (!email) {
+    throw new Error(
+      `No budget alert email. Set ${BUDGET_EMAIL_ENV_VAR}=you@example.com or pass ` +
+        `-c ${BUDGET_EMAIL_CONTEXT_KEY}=you@example.com (it is not stored in the repo).`,
+    );
+  }
+  return email;
+}
+
+/** Adds every Greenroom stack to `app`. Shared by bin/greenroom.ts and the tests. */
+export function buildApp(app: App, options: BuildAppOptions = {}): { ci: GreenroomCiStack } {
+  const env = options.env ?? process.env;
+
+  const region = env.CDK_DEFAULT_REGION ?? REGION;
+  if (region !== REGION) {
+    throw new Error(`Greenroom deploys to ${REGION} only; the CLI resolved region ${region}.`);
+  }
+  // Account comes from the caller's credentials (--profile greenroom); it is
+  // never written in the repo. Without credentials the stack is env-agnostic.
+  const stackEnv = { account: env.CDK_DEFAULT_ACCOUNT || undefined, region };
+
+  const ci = new GreenroomCiStack(app, "GreenroomCi", {
+    env: stackEnv,
+    description:
+      "Greenroom CI: GitHub OIDC provider, deploy and PR roles, monthly budget (ADR-001).",
+    budgetEmail: resolveBudgetEmail(app, env),
+  });
+
+  Tags.of(app).add("project", "greenroom");
+  Validations.of(app).addPlugins(new AwsSolutionsChecks(app, { verbose: true }));
+
+  return { ci };
+}
