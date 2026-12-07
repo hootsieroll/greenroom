@@ -14,12 +14,20 @@ import type { Construct } from "constructs";
 export const GITHUB_OIDC_HOST = "token.actions.githubusercontent.com";
 export const GITHUB_OIDC_AUDIENCE = "sts.amazonaws.com";
 
-/** The only repository allowed to assume the CI roles. */
+/** The only repository allowed to assume the CI roles (by name, for descriptions). */
 export const GITHUB_REPO = "hootsieroll/greenroom";
 
-/** `sub` claims GitHub puts in the OIDC token (default claim format, no environments). */
-export const DEPLOY_SUBJECT = `repo:${GITHUB_REPO}:ref:refs/heads/main`;
-export const PR_SUBJECT = `repo:${GITHUB_REPO}:pull_request`;
+/**
+ * The same repository in GitHub's immutable subject form
+ * `owner@<owner id>/repo@<repo id>`. The repo uses immutable OIDC subjects, so a renamed
+ * or re-created repository with the same name gets a different `sub` and is not trusted.
+ * The numeric IDs are public (`gh api repos/hootsieroll/greenroom --jq .id`).
+ */
+export const GITHUB_REPO_SUBJECT = "hootsieroll@411764/greenroom@1486341837";
+
+/** `sub` claims GitHub puts in the OIDC token (immutable subject, no environments). */
+export const DEPLOY_SUBJECT = `repo:${GITHUB_REPO_SUBJECT}:ref:refs/heads/main`;
+export const PR_SUBJECT = `repo:${GITHUB_REPO_SUBJECT}:pull_request`;
 
 /** Monthly cost budget, ADR-001 "Cost". */
 export const BUDGET_LIMIT_USD = 25;

@@ -27,10 +27,12 @@ What GitHub Actions may do in AWS, and the cost guard rail.
 - **OIDC provider** for `token.actions.githubusercontent.com`, audience `sts.amazonaws.com`
   (native `AWS::IAM::OIDCProvider`, no custom resource).
 - **`greenroom-github-deploy`**: assumable only by a GitHub token with
-  `sub = repo:hootsieroll/greenroom:ref:refs/heads/main` (exact match). Its only permission is
+  `sub = repo:hootsieroll@411764/greenroom@1486341837:ref:refs/heads/main` (exact match; the
+  repo uses GitHub's immutable OIDC subjects, `owner@<id>/repo@<id>`, so a renamed or re-created
+  repo cannot match). Its only permission is
   `sts:AssumeRole` on this account's CDK bootstrap roles (`cdk-hnb659fds-*-<account>-us-east-1`),
   so CI can change exactly what `cdk deploy` can and nothing more. Sessions last at most an hour.
-- **`greenroom-github-pr`**: assumable only with `sub = repo:hootsieroll/greenroom:pull_request`.
+- **`greenroom-github-pr`**: assumable only with `sub = repo:hootsieroll@411764/greenroom@1486341837:pull_request`.
   It may assume the CDK _lookup_ role (read-only, for `cdk diff`) and call
   `bedrock:InvokeModel` / `InvokeModelWithResponseStream` (agent evals). Nothing else.
 - **Budget** `greenroom-monthly`: $25/month of cost; emails at 50%, 80% and 100% of actual spend
@@ -123,7 +125,7 @@ and exchanges it for short-lived credentials with `aws-actions/configure-aws-cre
   `GREENROOM_BUDGET_EMAIL`, exposed as an env var. Each job fails early with a clear error if
   the secret or its role variable is missing.
 
-The `sub` claims assume GitHub's default claim format and no deployment environments. If a
+The `sub` claims assume GitHub's immutable subject format and no deployment environments. If a
 workflow later uses `environment:`, the `sub` becomes `repo:…:environment:<name>` and the trust
 policy must change with it.
 

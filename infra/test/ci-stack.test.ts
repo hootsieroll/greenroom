@@ -77,7 +77,7 @@ describe("deploy role", () => {
   it("trusts only main of hootsieroll/greenroom, with exact aud and sub (no wildcards)", () => {
     expect(props.AssumeRolePolicyDocument).toEqual({
       Version: "2012-10-17",
-      Statement: trustStatement("repo:hootsieroll/greenroom:ref:refs/heads/main"),
+      Statement: trustStatement("repo:hootsieroll@411764/greenroom@1486341837:ref:refs/heads/main"),
     });
   });
 
@@ -113,7 +113,7 @@ describe("PR role", () => {
   it("trusts only pull_request tokens from hootsieroll/greenroom, with exact aud and sub", () => {
     expect(props.AssumeRolePolicyDocument).toEqual({
       Version: "2012-10-17",
-      Statement: trustStatement("repo:hootsieroll/greenroom:pull_request"),
+      Statement: trustStatement("repo:hootsieroll@411764/greenroom@1486341837:pull_request"),
     });
   });
 
