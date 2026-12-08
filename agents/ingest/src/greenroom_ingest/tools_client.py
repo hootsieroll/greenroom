@@ -1,4 +1,7 @@
-"""The agent's only door to Greenroom: the three MCP tools from the contract.
+"""The agent's only door to Greenroom: the MCP tools from the contract.
+
+``record_source_fetch`` uses hand-written models from ``provisional.py`` until its schema is
+merged into packages/contracts.
 
 ``IngestTools`` is what the orchestrator and specialists depend on. ``McpIngestTools``
 implements it over any MCP connection: the in-process fake server for local runs
@@ -20,6 +23,7 @@ from greenroom_ingest.contracts.tools import (
     SubmitEventCandidatesInput,
     SubmitEventCandidatesOutput,
 )
+from greenroom_ingest.provisional import RecordSourceFetchInput, RecordSourceFetchOutput
 
 
 class ToolCallError(Exception):
@@ -34,6 +38,10 @@ class IngestTools(Protocol):
     async def submit_event_candidates(
         self, request: SubmitEventCandidatesInput
     ) -> SubmitEventCandidatesOutput: ...
+
+    async def record_source_fetch(
+        self, request: RecordSourceFetchInput
+    ) -> RecordSourceFetchOutput: ...
 
 
 # A TypeVar is a generic type parameter, like <T extends BaseModel> in TS.
@@ -71,6 +79,9 @@ class McpIngestTools:
         self, request: SubmitEventCandidatesInput
     ) -> SubmitEventCandidatesOutput:
         return await self._call("submit_event_candidates", request, SubmitEventCandidatesOutput)
+
+    async def record_source_fetch(self, request: RecordSourceFetchInput) -> RecordSourceFetchOutput:
+        return await self._call("record_source_fetch", request, RecordSourceFetchOutput)
 
     async def _call(self, name: str, request: BaseModel, output: type[OutputT]) -> OutputT:
         # mode="json" turns datetimes and URLs into strings; exclude_none drops unset optional

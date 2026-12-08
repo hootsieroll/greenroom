@@ -264,6 +264,11 @@ async def test_table_routing_runs_known_types_and_reports_the_rest() -> None:
 
     assert [r.status for r in report.results] == ["submitted", "unsupported"]
     assert report.submitted == 1
+    # One fetch record per fetched source; the unsupported one was never fetched.
+    [fetch] = state.fetches
+    assert (fetch.source_id, fetch.status) == ("src_example_1", "ok")
+    assert fetch.content_hash
+    assert fetch.snapshot_key
 
 
 async def test_agent_routing_calls_specialists_through_tools() -> None:

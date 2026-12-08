@@ -23,6 +23,7 @@ from typing import Any, Literal, Protocol
 
 from greenroom_ingest.contracts.tools import GetSourcesInput
 from greenroom_ingest.contracts.tools.get_sources_output import SourceRecord
+from greenroom_ingest.provisional import FetchStatus, RecordSourceFetchInput
 from greenroom_ingest.tools_client import IngestTools
 from greenroom_ingest.venue_site import SourceResult
 
@@ -128,11 +129,40 @@ class Orchestrator:
             return unsupported(source, f"no specialist for source type {source.type!r} yet")
         async with self._limit:
             try:
-                return await specialist.run(source, ingest_run_id)
+                result = await specialist.run(source, ingest_run_id)
             except Exception as error:  # one broken source must not end the whole pass
-                failed = SourceResult(source.source_id, source.name, str(source.url), "failed")
-                failed.notes.append(f"{type(error).__name__}: {error}")
-                return failed
+                result = SourceResult(source.source_id, source.name, str(source.url), "failed")
+                result.notes.append(f"{type(error).__name__}: {error}")
+        await self._record_fetch(result, ingest_run_id)
+        return result
+
+    async def _record_fetch(self, result: SourceResult, ingest_run_id: str) -> None:
+        """Tell Greenroom this source was fetched (record_source_fetch), failures included.
+
+        Only a finished run stores the hash ("ok"/"unchanged"); anything else is "failed",
+        which keeps the last good hash so the source is tried again next time. A failure to
+        record is noted, not fatal: the S3 latest.json pointer is the fallback.
+        """
+        if result.status == "unchanged":
+            status: FetchStatus = "unchanged"
+        elif result.status in ("submitted", "no_events"):
+            status = "ok"
+        else:
+            status = "failed"
+        ok = status != "failed"
+        request = RecordSourceFetchInput(
+            source_id=result.source_id,
+            ingest_run_id=ingest_run_id,
+            fetched_at=result.fetched_at or datetime.now(UTC),
+            status=status,
+            content_hash=result.content_hash if ok else None,
+            snapshot_key=result.snapshot_key if ok else None,
+            error=None if ok else ("; ".join(result.notes) or result.status)[:1000],
+        )
+        try:
+            await self._tools.record_source_fetch(request)
+        except Exception as error:
+            result.notes.append(f"record_source_fetch failed: {type(error).__name__}: {error}")
 
     # ---- agent routing ---------------------------------------------------------------
 

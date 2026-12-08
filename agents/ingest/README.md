@@ -175,10 +175,11 @@ once), then write `expected.json` by reading the saved pages.
 
 ## Contract notes (for packages/contracts)
 
-- **Recording a fetch.** The three tools have no way to record a source's content hash, so
-  for now the agent keeps a `latest.json` pointer in S3. A `record_source_fetch` tool is on
-  another branch; once it's merged, generate its model and call it once per source per
-  run (`ok` / `unchanged` / `failed`), then drop the pointer.
+- **Recording a fetch.** The orchestrator calls `record_source_fetch` once per fetched
+  source per run (`ok` / `unchanged` with the hash and snapshot key, `failed` with the
+  error). Its models are hand-written in `provisional.py` until the schema merges into
+  packages/contracts; then run `pnpm codegen`, switch the imports and delete that file.
+  The S3 `latest.json` pointer stays as the fallback for skipping unchanged sources.
 - **Venue names.** `get_sources` gives a `venueId` but no venue name, so `venue.name` on
   each candidate comes from the event's JSON-LD location, the page's `og:site_name`, or the
   source name.

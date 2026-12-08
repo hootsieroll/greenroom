@@ -87,6 +87,10 @@ class SourceResult:
     input_tokens: int = 0
     output_tokens: int = 0
     notes: list[str] = field(default_factory=lambda: list[str]())
+    # For record_source_fetch: when the listing was fetched, its hash, and its snapshot.
+    fetched_at: datetime | None = None
+    content_hash: str | None = None
+    snapshot_key: str | None = None
 
     def summary(self) -> str:
         parts = [f"{self.status}", f"method={self.method}", f"submitted={self.submitted}"]
@@ -159,6 +163,7 @@ class VenueSiteSpecialist:
 
         soup = soup_of(listing.text)
         content_hash = sha256_hex(content_fingerprint(soup).encode())
+        result.fetched_at, result.content_hash = listing.fetched_at, content_hash
 
         # ---- skip unchanged ------------------------------------------------------------
         previous = source.last_content_hash or read_latest_hash(
@@ -171,6 +176,7 @@ class VenueSiteSpecialist:
         # ---- snapshot ------------------------------------------------------------------
         save(listing)
         listing_key = saved_as[listing.url]
+        result.snapshot_key = listing_key
 
         # ---- extract: structured data first ------------------------------------------
         events: list[ParsedEvent] = events_from_page_jsonld(soup, listing.url, self._tz)
