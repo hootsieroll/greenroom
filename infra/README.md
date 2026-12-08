@@ -8,7 +8,7 @@ AWS CDK app (TypeScript), workspace package `@greenroom/infra`. One stack per co
 | `GreenroomCi`     | GitHub OIDC provider, deploy and PR roles, $25/month budget           | written |
 | `GreenroomData`   | Isolated VPC (no NAT/IGW), Aurora PostgreSQL Serverless v2, S3 bucket | written |
 | `GreenroomApi`    | NestJS REST Lambda in the VPC, HTTP API (public MCP later)            | written |
-| `GreenroomIngest` | AgentCore Gateway + 3 MCP tool Lambdas, SQS + DLQ, ingest worker      | written |
+| `GreenroomIngest` | AgentCore Gateway + 4 MCP tool Lambdas, SQS + DLQ, ingest worker      | written |
 | `Agent`           | ECR image, AgentCore Runtime, EventBridge Scheduler                   | later   |
 | `Web`             | Next.js hosting (ADR-004)                                             | later   |
 | `Observability`   | Dashboards, alarms, log retention                                     | later   |
@@ -177,16 +177,18 @@ Python agents call, and what turns their candidates into events. Code in
   aws-cdk-lib 2.278): MCP protocol, **IAM inbound auth** (callers sign with SigV4 and need
   `bedrock-agentcore:InvokeGateway`; `grantInvokeTools(grantee)` grants it, for the Agent
   stack's runtime role later). Exception level `DEBUG`, so a tool's error message (which
-  contract fields were wrong) reaches the agent. Its service role may only invoke the three
+  contract fields were wrong) reaches the agent. Its service role may only invoke the four
   tool Lambdas.
-- **Three Lambda targets**, one per tool; the target name is the bundle name, so MCP clients
-  see `lookup-events___lookup_events`, `get-sources___get_sources` and
-  `submit-event-candidates___submit_event_candidates`. Each tool's schema is built at synth
+- **Four Lambda targets**, one per tool; the target name is the bundle name, so MCP clients
+  see `lookup-events___lookup_events`, `get-sources___get_sources`,
+  `submit-event-candidates___submit_event_candidates` and
+  `record-source-fetch___record_source_fetch`. Each tool's schema is built at synth
   time from the emitted contract schema (`packages/contracts/schema/tools/*.input.schema.json`).
   A Gateway Lambda tool schema keeps only `type`, `description`, `properties`, `required` and
   `items`, so enums, constants and date-time formats are written into the descriptions; the
   Lambdas validate the full contract.
-  - `LookupEventsFunction`, `GetSourcesFunction`: 1024 MB, 30 s (Aurora may be resuming), in
+  - `LookupEventsFunction`, `GetSourcesFunction`, `RecordSourceFetchFunction`: 1024 MB, 30 s
+    (Aurora may be resuming), in
     the isolated subnets with `DbClientSecurityGroup`, `greenroom_app` over IAM auth.
   - `SubmitEventCandidatesFunction`: 256 MB, 15 s, **outside the VPC** (reaches SQS with no
     NAT or endpoint); may only `sqs:SendMessage` to the candidates queue.
@@ -197,7 +199,7 @@ Python agents call, and what turns their candidates into events. Code in
   batches of 5, partial batch failures (`ReportBatchItemFailures`), at most 2 concurrent
   instances (the lowest Lambda allows) to bound database connections. It needs no SQS access
   from inside the VPC: the Lambda service polls the queue.
-- JSON logs, 30 days, for all four functions.
+- JSON logs, 30 days, for all five functions.
 - Outputs: `GatewayUrl`, `GatewayArn`, `CandidatesQueueUrl`, `CandidatesDlqUrl`.
 - cdk-nag: L1 and IAM4 (the AWS managed Lambda execution policies) per function as in
   `GreenroomApi`; SQS3 on the DLQ (it is the DLQ); IAM5 for `<function-arn>:*` on each tool

@@ -81,6 +81,7 @@ describe("emitted JSON Schema", () => {
       "tools/lookup_events.input.schema.json",
       "tools/get_sources.input.schema.json",
       "tools/submit_event_candidates.input.schema.json",
+      "tools/record_source_fetch.input.schema.json",
     ];
     const open = [
       "event.schema.json",
@@ -92,6 +93,7 @@ describe("emitted JSON Schema", () => {
       "tools/lookup_events.output.schema.json",
       "tools/get_sources.output.schema.json",
       "tools/submit_event_candidates.output.schema.json",
+      "tools/record_source_fetch.output.schema.json",
     ];
     for (const path of strict) expect(docs[path]?.additionalProperties, path).toBe(false);
     for (const path of open) expect(docs[path]?.additionalProperties, path).toBeUndefined();
@@ -107,7 +109,7 @@ describe("emitted JSON Schema", () => {
 
   it("flattens tool schemas: no $ref and no $defs", () => {
     const tools = emitted.filter((f) => f.path.startsWith("tools/"));
-    expect(tools).toHaveLength(6);
+    expect(tools).toHaveLength(8);
     for (const file of tools) {
       const doc = JSON.parse(file.content) as Record<string, unknown>;
       expect(containsRef(doc), file.path).toBe(false);

@@ -113,6 +113,49 @@ export const SubmitEventCandidatesOutput = z
   });
 export type SubmitEventCandidatesOutput = z.infer<typeof SubmitEventCandidatesOutput>;
 
+// ---- record_source_fetch --------------------------------------------------
+
+export const SourceFetchStatus = z.enum(["ok", "unchanged", "failed"]).meta({
+  title: "SourceFetchStatus",
+  description:
+    'How a fetch went: "ok" (fetched, content new or changed), "unchanged" (fetched, same content hash as last time, extraction skipped) or "failed" (could not fetch).',
+});
+export type SourceFetchStatus = z.infer<typeof SourceFetchStatus>;
+
+export const RecordSourceFetchInput = z
+  .strictObject({
+    sourceId: NonEmptyString.max(64).describe("SourceRecord.sourceId of the source fetched."),
+    ingestRunId: NonEmptyString.max(128).describe("Ingest run that fetched the source."),
+    fetchedAt: offsetDateTime("When the agent fetched (or tried to fetch) the source."),
+    status: SourceFetchStatus,
+    contentHash: NonEmptyString.max(128)
+      .describe(
+        'Hash of the fetched content, compared with SourceRecord.lastContentHash on the next run. Send it with "ok" and "unchanged"; ignored for "failed".',
+      )
+      .optional(),
+    snapshotKey: NonEmptyString.max(1024)
+      .describe("S3 key of the raw snapshot saved for this fetch, if one was saved.")
+      .optional(),
+    error: z.string().max(1000).describe('Short reason the fetch failed, for "failed".').optional(),
+  })
+  .meta({
+    title: "RecordSourceFetchInput",
+    description:
+      "Record that a source was fetched, so get_sources(dueOnly) and the unchanged-content skip work on the next run. Safe to repeat.",
+  });
+export type RecordSourceFetchInput = z.infer<typeof RecordSourceFetchInput>;
+
+export const RecordSourceFetchOutput = z
+  .object({
+    recorded: z
+      .boolean()
+      .describe(
+        "False when a later fetch of this source was already recorded, so this one changed nothing.",
+      ),
+  })
+  .meta({ title: "RecordSourceFetchOutput", description: "Result of record_source_fetch." });
+export type RecordSourceFetchOutput = z.infer<typeof RecordSourceFetchOutput>;
+
 /** Every Gateway tool, keyed by its MCP tool name. */
 export const TOOLS = {
   lookup_events: { input: LookupEventsInput, output: LookupEventsOutput },
@@ -121,5 +164,6 @@ export const TOOLS = {
     input: SubmitEventCandidatesInput,
     output: SubmitEventCandidatesOutput,
   },
+  record_source_fetch: { input: RecordSourceFetchInput, output: RecordSourceFetchOutput },
 } as const;
 export type ToolName = keyof typeof TOOLS;

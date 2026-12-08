@@ -37,9 +37,9 @@ const functionNamed = (logicalPrefix: string): Resource => {
 type VpcConfig = { SubnetIds: unknown[]; SecurityGroupIds: unknown[] };
 
 describe("GreenroomIngest", () => {
-  it("has four arm64 Node.js 24 Lambdas, one per apps/api bundle", () => {
+  it("has five arm64 Node.js 24 Lambdas, one per apps/api bundle", () => {
     const fns = resources("AWS::Lambda::Function").map(([, r]) => r.Properties);
-    expect(fns).toHaveLength(4);
+    expect(fns).toHaveLength(5);
     for (const fn of fns) {
       expect(fn).toMatchObject({
         Runtime: "nodejs24.x",
@@ -49,8 +49,13 @@ describe("GreenroomIngest", () => {
     }
   });
 
-  it("puts the database readers and the worker in the VPC with only the database client group", () => {
-    for (const prefix of ["LookupEventsFunction", "GetSourcesFunction", "IngestWorkerFunction"]) {
+  it("puts the database tools and the worker in the VPC with only the database client group", () => {
+    for (const prefix of [
+      "LookupEventsFunction",
+      "GetSourcesFunction",
+      "RecordSourceFetchFunction",
+      "IngestWorkerFunction",
+    ]) {
       const fn = functionNamed(prefix).Properties as {
         VpcConfig: VpcConfig;
         Environment: { Variables: Record<string, unknown> };
@@ -72,11 +77,11 @@ describe("GreenroomIngest", () => {
     expect(JSON.stringify(fn.Environment)).not.toContain("DB_HOST");
   });
 
-  it("grants rds-db:connect as greenroom_app to the three database Lambdas, and no secret", () => {
+  it("grants rds-db:connect as greenroom_app to the four database Lambdas, and no secret", () => {
     const connects = resources("AWS::IAM::Policy").filter(([, r]) =>
       JSON.stringify(r.Properties.PolicyDocument).includes("rds-db:connect"),
     );
-    expect(connects).toHaveLength(3);
+    expect(connects).toHaveLength(4);
     for (const [, r] of connects) {
       expect(JSON.stringify(r.Properties.PolicyDocument)).toContain(`/${APP_DB_USER}`);
     }
@@ -125,7 +130,7 @@ describe("GreenroomIngest", () => {
     );
   });
 
-  it("serves the three tools from an MCP Gateway with IAM inbound auth", () => {
+  it("serves the four tools from an MCP Gateway with IAM inbound auth", () => {
     template.resourceCountIs("AWS::BedrockAgentCore::Gateway", 1);
     template.hasResourceProperties("AWS::BedrockAgentCore::Gateway", {
       Name: GATEWAY_NAME,
@@ -159,7 +164,7 @@ describe("GreenroomIngest", () => {
 
   it("keeps every log group for 30 days", () => {
     const groups = resources("AWS::Logs::LogGroup");
-    expect(groups).toHaveLength(4);
+    expect(groups).toHaveLength(5);
     for (const [, g] of groups) expect(g.Properties.RetentionInDays).toBe(30);
   });
 });

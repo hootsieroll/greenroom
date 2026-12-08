@@ -9,6 +9,7 @@ One codebase, several Lambda entry points:
 | **`lookup_events`** Gateway tool (`handlers/lookup-events.ts`)                     | `lookup-events/`           | `GreenroomIngest` |
 | **`get_sources`** Gateway tool (`handlers/get-sources.ts`)                         | `get-sources/`             | `GreenroomIngest` |
 | **`submit_event_candidates`** Gateway tool (`handlers/submit-event-candidates.ts`) | `submit-event-candidates/` | `GreenroomIngest` |
+| **`record_source_fetch`** Gateway tool (`handlers/record-source-fetch.ts`)         | `record-source-fetch/`     | `GreenroomIngest` |
 | **Ingest worker**, fed by SQS (`handlers/ingest-worker.ts`)                        | `ingest-worker/`           | `GreenroomIngest` |
 | **Public MCP server**                                                              | later                      | later             |
 
@@ -42,7 +43,7 @@ CORS allows any origin for `GET`/`HEAD`. The stage is throttled (see
 
 ## Ingest tools (AgentCore Gateway)
 
-The Python ingest agents call three MCP tools through AgentCore Gateway
+The Python ingest agents call four MCP tools through AgentCore Gateway
 ([ADR-001](../../docs/adr/0001-overall-architecture.md) §2). Inputs and outputs are exactly the
 `*Input` / `*Output` schemas in [`@greenroom/contracts`](../../packages/contracts/src/tools.ts).
 The Gateway passes the tool arguments as the Lambda event and returns the handler's result.
@@ -50,11 +51,12 @@ Every handler validates its input with the contract's zod schema; invalid input 
 `ToolInputError` whose message lists each problem (`Invalid input for lookup_events:
 startsBefore: …`), which the Gateway returns to the agent as a tool error.
 
-| Tool                      | Does                                                                                                                                                                                      |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lookup_events`           | Events with `startsOnOrAfter ≤ startsAt < startsBefore`, optionally at `venueId` and matching `query` (title or performer, case-insensitive), earliest first; `limit` 1–100, default 50.  |
-| `get_sources`             | Active sources, optionally by `type` and `venueId`; `dueOnly` keeps those never fetched or fetched at least `fetchIntervalHours` ago.                                                     |
-| `submit_event_candidates` | Sends one `EventCandidatesSubmitted` message (new `messageId`) to the candidates queue, with `ingestRunId` as a message attribute. Every candidate's `ingestRunId` must equal the call's. |
+| Tool                      | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lookup_events`           | Events with `startsOnOrAfter ≤ startsAt < startsBefore`, optionally at `venueId` and matching `query` (title or performer, case-insensitive), earliest first; `limit` 1–100, default 50.                                                                                                                                                                                                                                                                                                                      |
+| `get_sources`             | Active sources, optionally by `type` and `venueId`; `dueOnly` keeps those never fetched or fetched at least `fetchIntervalHours` ago.                                                                                                                                                                                                                                                                                                                                                                         |
+| `submit_event_candidates` | Sends one `EventCandidatesSubmitted` message (new `messageId`) to the candidates queue, with `ingestRunId` as a message attribute. Every candidate's `ingestRunId` must equal the call's.                                                                                                                                                                                                                                                                                                                     |
+| `record_source_fetch`     | Records a fetch of a source: `ok` / `unchanged` set `lastFetchedAt` and, when given, `lastContentHash`; `failed` sets `lastFetchedAt` only (retried after its interval) and keeps the last good hash. Applied only if `fetchedAt` is not older than the recorded fetch, so repeats are harmless and a late call cannot roll back (`recorded: false`). An unknown `sourceId` or a `fetchedAt` more than 5 minutes ahead is a tool error. `ingestRunId`, `snapshotKey` and `error` are logged (no columns yet). |
 
 A `venueId` that is not a UUID matches nothing (empty result, not an error).
 
@@ -144,5 +146,6 @@ port, applies the committed migrations (`prisma migrate deploy`), loads the venu
 seed (`seed:sql`), runs `test/db/` against it and removes the container. It covers new events,
 an exact duplicate, near-duplicates merged by trigram (with and without the headliner), an
 ambiguous pair that is flagged, a redelivered message (sequential and concurrent), an unchanged
-listing in a later run, venue resolution, column-limit rejections and partial batch failures.
+listing in a later run, venue resolution, column-limit rejections and partial batch failures,
+and `record_source_fetch` with `get_sources(dueOnly)` (`test/db/source-fetch.db.test.ts`).
 Plain `pnpm test` skips `test/db/` (it runs only when `INGEST_TEST_DATABASE_URL` is set).

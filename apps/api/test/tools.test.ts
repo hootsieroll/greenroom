@@ -10,6 +10,7 @@ import type { PrismaClient } from "@greenroom/db/client";
 import { describe, expect, it, vi } from "vitest";
 import { getSources, isDue } from "../src/tools/get-sources.js";
 import { lookupEvents } from "../src/tools/lookup-events.js";
+import { recordSourceFetch } from "../src/tools/record-source-fetch.js";
 import {
   INGEST_RUN_ID_ATTRIBUTE,
   submitEventCandidates,
@@ -174,5 +175,68 @@ describe("get_sources", () => {
     await expect(
       getSources({ source: { findMany: vi.fn() } } as never, { type: "rss" }),
     ).rejects.toThrow(ToolInputError);
+  });
+});
+
+describe("record_source_fetch", () => {
+  const SOURCE = "0190f6a8-1c2b-7d3e-8f40-123456789abc";
+  const now = new Date("2027-01-15T12:00:00Z");
+  const fetch = {
+    sourceId: SOURCE,
+    ingestRunId: "run-1",
+    fetchedAt: "2027-01-15T06:00:00Z",
+    status: "ok",
+    contentHash: "hash-1",
+  };
+  const client = (count: number, exists = true) => {
+    const updateMany = vi.fn(() => Promise.resolve({ count }));
+    const findUnique = vi.fn(() => Promise.resolve(exists ? { id: SOURCE } : null));
+    return {
+      prisma: { source: { updateMany, findUnique } } as unknown as Pick<PrismaClient, "source">,
+      updateMany,
+    };
+  };
+  const dataOf = (updateMany: ReturnType<typeof client>["updateMany"]) =>
+    (updateMany.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0].data;
+
+  it("moves lastFetchedAt and lastContentHash, only forwards in time", async () => {
+    const { prisma, updateMany } = client(1);
+    expect(await recordSourceFetch(prisma, fetch, now)).toEqual({ recorded: true });
+    const args = (updateMany.mock.calls[0] as unknown as [{ where: unknown }])[0];
+    expect(JSON.stringify(args.where)).toContain('"lte"');
+    expect(dataOf(updateMany)).toEqual({
+      lastFetchedAt: new Date(fetch.fetchedAt),
+      lastContentHash: "hash-1",
+    });
+  });
+
+  it("keeps the content hash on a failed fetch", async () => {
+    const { prisma, updateMany } = client(1);
+    await recordSourceFetch(prisma, { ...fetch, status: "failed", error: "HTTP 503" }, now);
+    expect(dataOf(updateMany)).toEqual({ lastFetchedAt: new Date(fetch.fetchedAt) });
+  });
+
+  it("reports recorded: false when a later fetch is already recorded", async () => {
+    const { prisma } = client(0, true);
+    expect(await recordSourceFetch(prisma, fetch, now)).toEqual({ recorded: false });
+  });
+
+  it.each([
+    ["an unknown source", client(0, false).prisma, fetch, /no source/],
+    [
+      "a sourceId that is not a UUID",
+      client(1).prisma,
+      { ...fetch, sourceId: "src_1" },
+      /no source/,
+    ],
+    [
+      "a fetch in the future",
+      client(1).prisma,
+      { ...fetch, fetchedAt: "2027-01-16T00:00:00Z" },
+      /in the future/,
+    ],
+    ["an unknown status", client(1).prisma, { ...fetch, status: "skipped" }, /status/],
+  ])("returns a tool error for %s", async (_name, prisma, input, message) => {
+    await expect(recordSourceFetch(prisma, input, now)).rejects.toThrow(message);
   });
 });

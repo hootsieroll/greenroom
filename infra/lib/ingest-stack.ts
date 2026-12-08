@@ -41,11 +41,12 @@ export const TOOL_SCHEMA_DIR = fileURLToPath(
   new URL("../../packages/contracts/schema/tools/", import.meta.url),
 );
 
-/** The three Gateway tools: MCP tool name → bundle folder in apps/api/dist-lambda/. */
+/** The Gateway tools: MCP tool name → bundle folder in apps/api/dist-lambda/. */
 export const TOOLS = {
   lookup_events: "lookup-events",
   get_sources: "get-sources",
   submit_event_candidates: "submit-event-candidates",
+  record_source_fetch: "record-source-fetch",
 } as const;
 export type ToolName = keyof typeof TOOLS;
 
@@ -68,10 +69,11 @@ export interface GreenroomIngestStackProps extends StackProps {
 
 /**
  * The ingest write path (ADR-001 §2–3): the AgentCore Gateway the Python agents call over
- * MCP, its three tool Lambdas, the candidates queue with its dead-letter queue, and the
+ * MCP, its four tool Lambdas, the candidates queue with its dead-letter queue, and the
  * ingest worker that turns candidates into deduplicated events.
  *
- * - `lookup_events`, `get_sources` and the worker run in the isolated VPC and connect as
+ * - `lookup_events`, `get_sources`, `record_source_fetch` and the worker run in the
+ *   isolated VPC and connect as
  *   `greenroom_app` with RDS IAM auth, like the REST API.
  * - `submit_event_candidates` runs outside the VPC, so it reaches SQS with no NAT gateway
  *   and no interface endpoint. The worker needs no SQS access from inside the VPC: the
@@ -178,12 +180,19 @@ export class GreenroomIngestStack extends Stack {
         environment: { QUEUE_URL: this.queue.queueUrl },
       },
     );
-    for (const reader of [lookupEvents, getSources]) data.grantConnect(reader);
+    const recordSourceFetch = fn(
+      "RecordSourceFetchFunction",
+      TOOLS.record_source_fetch,
+      "Greenroom MCP tool record_source_fetch (updates Source fetch state)",
+      { ...inVpc, memorySize: 1024, timeout: DB_TOOL_TIMEOUT, environment: dbEnvironment },
+    );
+    for (const dbTool of [lookupEvents, getSources, recordSourceFetch]) data.grantConnect(dbTool);
     this.queue.grantSendMessages(submit);
     this.tools = {
       lookup_events: lookupEvents,
       get_sources: getSources,
       submit_event_candidates: submit,
+      record_source_fetch: recordSourceFetch,
     };
 
     this.worker = fn(

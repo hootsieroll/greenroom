@@ -10,6 +10,7 @@ const ENTRY_POINTS = {
   "lookup-events": "handlers/lookup-events.js",
   "get-sources": "handlers/get-sources.js",
   "submit-event-candidates": "handlers/submit-event-candidates.js",
+  "record-source-fetch": "handlers/record-source-fetch.js",
   "ingest-worker": "handlers/ingest-worker.js",
 };
 

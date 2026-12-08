@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/tools/record_source_fetch.output.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "RecordSourceFetchOutput",
+  "description": "Result of record_source_fetch.",
+  "type": "object",
+  "properties": {
+    "recorded": {
+      "type": "boolean",
+      "description": "False when a later fetch of this source was already recorded, so this one changed nothing."
+    }
+  },
+  "required": [
+    "recorded"
+  ]
+}
