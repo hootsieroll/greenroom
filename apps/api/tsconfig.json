@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    // NestJS dependency injection reads constructor parameter types at run time, from
+    // the metadata tsc emits for decorated classes. esbuild cannot emit it, so the
+    // Lambda bundle is built from tsc's output (dist/), never from src/ directly.
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true
+  },
+  "include": ["src", "test", "vitest.config.ts", "eslint.config.js"]
+}

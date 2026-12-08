@@ -21,7 +21,7 @@ MCP server and the migration Lambda all share one schema and one generated clien
 | Script          | Does                                                               |
 | --------------- | ------------------------------------------------------------------ |
 | `codegen`       | `prisma generate`: the Prisma client into `src/generated/prisma`   |
-| `build`         | Compiles `src/` (helpers only) to `dist/`                          |
+| `build`         | Compiles `src/` (helpers and the generated client) to `dist/`      |
 | `test`          | vitest: helpers, migration drift, contract alignment (no database) |
 | `migration:sql` | Prints the whole schema as SQL (`migrate diff --from-empty`)       |
 

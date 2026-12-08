@@ -1,5 +1,6 @@
 import { App, Tags, Validations } from "aws-cdk-lib";
 import { AwsSolutionsChecks } from "cdk-nag";
+import { GreenroomApiStack } from "./api-stack.js";
 import { GreenroomCiStack } from "./ci-stack.js";
 import { GreenroomDataStack } from "./data-stack.js";
 
@@ -32,7 +33,7 @@ export function resolveBudgetEmail(app: App, env: NodeJS.ProcessEnv): string {
 export function buildApp(
   app: App,
   options: BuildAppOptions = {},
-): { ci: GreenroomCiStack; data: GreenroomDataStack } {
+): { ci: GreenroomCiStack; data: GreenroomDataStack; api: GreenroomApiStack } {
   const env = options.env ?? process.env;
 
   const region = env.CDK_DEFAULT_REGION ?? REGION;
@@ -56,8 +57,14 @@ export function buildApp(
       "Greenroom data: isolated VPC (no NAT), Aurora PostgreSQL Serverless v2, artifacts bucket (ADR-003).",
   });
 
+  const api = new GreenroomApiStack(app, "GreenroomApi", {
+    env: stackEnv,
+    description: "Greenroom API: NestJS REST Lambda in the VPC behind an HTTP API (ADR-001).",
+    data,
+  });
+
   Tags.of(app).add("project", "greenroom");
   Validations.of(app).addPlugins(new AwsSolutionsChecks(app, { verbose: true }));
 
-  return { ci, data };
+  return { ci, data, api };
 }

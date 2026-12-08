@@ -7,7 +7,7 @@ AWS CDK app (TypeScript), workspace package `@greenroom/infra`. One stack per co
 | --------------- | --------------------------------------------------------------------- | ------- |
 | `GreenroomCi`   | GitHub OIDC provider, deploy and PR roles, $25/month budget           | written |
 | `GreenroomData` | Isolated VPC (no NAT/IGW), Aurora PostgreSQL Serverless v2, S3 bucket | written |
-| `Api`           | NestJS Lambdas, HTTP API, SQS + DLQ                                   | later   |
+| `GreenroomApi`  | NestJS REST Lambda in the VPC, HTTP API (SQS + DLQ, MCP later)        | written |
 | `Agent`         | ECR image, AgentCore Runtime, Gateway, EventBridge Scheduler          | later   |
 | `Web`           | Next.js hosting (ADR-004)                                             | later   |
 | `Observability` | Dashboards, alarms, log retention                                     | later   |
@@ -82,18 +82,18 @@ The data layer ([ADR-003](../docs/adr/0003-database-hosting.md),
 
 ### For later stacks
 
-`GreenroomDataStack` exposes typed properties, never SSM parameters:
+`GreenroomDataStack` exposes typed properties, never SSM parameters. Later stacks take the
+whole stack as a prop and use what they need, as `GreenroomApi` does:
 
 ```ts
-const { data } = buildApp(app);
-new GreenroomApiStack(app, "GreenroomApi", {
+new LambdaFunction(this, "Fn", {
   vpc: data.vpc,
-  dbClientSecurityGroup: data.dbClientSecurityGroup,
-  clusterEndpoint: data.clusterEndpoint, // hostname + port
-  databaseName: data.databaseName,
-  artifactsBucket: data.artifactsBucket,
+  vpcSubnets: { subnetType: SubnetType.PRIVATE_ISOLATED },
+  securityGroups: [data.dbClientSecurityGroup],
+  environment: { DB_HOST: data.clusterEndpoint.hostname, DB_NAME: data.databaseName },
+  // …
 });
-data.grantConnect(apiFunction); // rds-db:connect as greenroom_app
+data.grantConnect(fn); // rds-db:connect as greenroom_app
 ```
 
 `adminSecret` (the RDS-managed master secret) is for the migration Lambda only.
@@ -142,6 +142,28 @@ SECRET_ARN=$(aws cloudformation describe-stacks --stack-name GreenroomData --pro
 aws rds-data execute-statement --profile greenroom --resource-arn "$CLUSTER_ARN" \
   --secret-arn "$SECRET_ARN" --database greenroom --sql "SELECT version()"
 ```
+
+## `GreenroomApi`
+
+The public read-only REST API ([`apps/api`](../apps/api/README.md)).
+
+- **Lambda** `ApiFunction`: Node.js 24, arm64, 1024 MB, 29 s timeout, code from
+  `apps/api/dist-lambda/` (build `@greenroom/api` first; Turborepo does it before `infra`
+  tests). Runs in the isolated subnets with only `DbClientSecurityGroup`, so it can reach
+  the database and nothing else. Connects as `greenroom_app` with RDS IAM auth
+  (`grantConnect`); the runtime CA bundle (`NODE_EXTRA_CA_CERTS`) lets it verify Aurora's
+  certificate. JSON logs, 30 days.
+- **HTTP API** `greenroom-api`: `GET`, `HEAD` and `OPTIONS` on `/{proxy+}` to the Lambda;
+  CORS is answered by the app. `$default` stage, auto-deployed, throttled to 20 requests/s
+  (burst 40) for the whole stage until ADR-009 sets per-client limits. JSON access logs,
+  30 days.
+- Output: `ApiUrl`.
+- cdk-nag: APIG4 (no authorizer: anonymous read-only by design), IAM4 for the two AWS
+  managed Lambda execution policies, L1 (Node.js 24 LTS on purpose) are acknowledged.
+
+Cost at demo traffic: Lambda and HTTP API stay within or near the free tier (HTTP API is
+$1 per million requests); logs are a few cents. Each request after a quiet spell also wakes
+Aurora (see `GreenroomData` cost).
 
 ## Scripts
 

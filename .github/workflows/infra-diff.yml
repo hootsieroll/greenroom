@@ -7,6 +7,8 @@ on:
     paths:
       - "infra/**"
       - "packages/contracts/**"
+      - "packages/db/**"
+      - "apps/api/**"
       - "pnpm-lock.yaml"
       - ".github/workflows/infra-diff.yml"
 
@@ -47,6 +49,9 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # The API stack deploys apps/api/dist-lambda, so build it (and what it needs) first.
+      - run: pnpm turbo run build --filter=@greenroom/api...
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:

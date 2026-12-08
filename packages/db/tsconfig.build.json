@@ -1,6 +1,8 @@
 {
   // Compiles src/ to dist/ (ESM JavaScript + .d.ts) for consumers that run on
   // plain Node, such as NestJS in development, which cannot load .ts from node_modules.
+  // Includes the generated Prisma client (src/generated, from `pnpm codegen`), exported
+  // as @greenroom/db/client.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "src",
@@ -10,6 +12,5 @@
     "sourceMap": true,
     "types": ["node"]
   },
-  "include": ["src"],
-  "exclude": ["src/generated"]
+  "include": ["src"]
 }

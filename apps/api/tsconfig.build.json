@@ -1,0 +1,11 @@
+{
+  // Compiles src/ to dist/ with decorator metadata. infra bundles dist/lambda.js.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist",
+    "sourceMap": true
+  },
+  "include": ["src"]
+}

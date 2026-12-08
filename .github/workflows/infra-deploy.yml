@@ -8,6 +8,8 @@ on:
     paths:
       - "infra/**"
       - "packages/contracts/**"
+      - "packages/db/**"
+      - "apps/api/**"
       - "pnpm-lock.yaml"
       - ".github/workflows/infra-deploy.yml"
   workflow_dispatch:
@@ -52,7 +54,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # Gate the deploy on the stack's own tests (trust policies, budget, cdk-nag).
-      - run: pnpm --filter @greenroom/infra test
+      # Turborepo builds apps/api (the Lambda bundle the API stack deploys) before the tests.
+      - run: pnpm turbo run test --filter=@greenroom/infra
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:

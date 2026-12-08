@@ -47,4 +47,6 @@ pnpm dev        # Next.js at http://localhost:3000
 
 ## Status
 
-Early scaffolding: only `apps/web` contains code so far.
+Early build. Live in AWS: the data layer (`GreenroomData`) and the public read-only REST API
+(`GreenroomApi`, [`apps/api`](apps/api/README.md)). The ingest agent, ingest worker, MCP
+server and web hosting are still to come.
