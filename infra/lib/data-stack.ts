@@ -169,6 +169,11 @@ export class GreenroomDataStack extends Stack {
       credentials: Credentials.fromUsername(ADMIN_USERNAME),
       manageMasterUserPassword: true,
       iamAuthentication: true,
+      // RDS Data API: admin SQL over HTTPS (`aws rds-data`) with the master secret, so a
+      // person can reach this isolated cluster without a bastion, NAT or VPN. Calls are
+      // authorized by IAM (rds-data:* plus secretsmanager:GetSecretValue on the secret)
+      // and cost nothing while idle.
+      enableDataApi: true,
       // Encrypted with the AWS managed aws/rds key: a customer managed key costs $1/month.
       storageEncrypted: true,
       deletionProtection: true,

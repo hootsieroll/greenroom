@@ -119,6 +119,10 @@ describe("Aurora cluster", () => {
     });
   });
 
+  it("enables the RDS Data API for admin access from outside the VPC", () => {
+    expect(cluster.Properties).toMatchObject({ EnableHttpEndpoint: true });
+  });
+
   it("snapshots on removal or replacement and keeps 7 days of backups", () => {
     template.hasResource("AWS::RDS::DBCluster", {
       DeletionPolicy: "Snapshot",

@@ -63,7 +63,8 @@ The data layer ([ADR-003](../docs/adr/0003-database-hosting.md),
   to the artifacts bucket (`vpc-flow-logs/`, 30 days). The AZs are fixed in code so synth
   never looks them up (a lookup would write the account ID into `cdk.context.json`).
 - **Aurora PostgreSQL 17.9 Serverless v2**, one writer, `0`–`2` ACU, auto-pause after 10
-  minutes idle. IAM database auth on; storage encrypted with the AWS managed `aws/rds` key;
+  minutes idle. IAM database auth on; RDS Data API on (admin SQL from outside the VPC, see
+  below); storage encrypted with the AWS managed `aws/rds` key;
   deletion protection; `Snapshot` on delete or replacement; 7-day backups (07:00–07:30 UTC),
   maintenance Sunday 08:00 UTC; auto minor upgrades on; Performance Insights off; RDS Extended
   Support opted out. Database `greenroom`, master user `greenroom_admin`.
@@ -125,6 +126,22 @@ for at least the 10-minute pause timer. About an hour a day of activity is ~$2�
   [`packages/db`](../packages/db/README.md#database-users-run-once-per-database-by-hand-as-the-master-user)).
 - Deletion protection and termination protection must both be turned off before the stack can
   be destroyed; the cluster then leaves a final snapshot and the bucket stays.
+
+### Admin SQL through the Data API
+
+The cluster has no route in from outside its VPC, so admin SQL goes through the RDS Data API
+as the master user. Any IAM principal with `rds-data:ExecuteStatement` and read access to the
+master secret can run it, so keep both off app roles. A call to a paused cluster wakes it; the
+first one may fail with `DatabaseResumingException`, so retry after ~15 seconds.
+
+```bash
+CLUSTER_ARN=$(aws rds describe-db-clusters --profile greenroom \
+  --query "DBClusters[?starts_with(DBClusterIdentifier,'greenroomdata-')].DBClusterArn | [0]" --output text)
+SECRET_ARN=$(aws cloudformation describe-stacks --stack-name GreenroomData --profile greenroom \
+  --query "Stacks[0].Outputs[?OutputKey=='AdminSecretArn'].OutputValue" --output text)
+aws rds-data execute-statement --profile greenroom --resource-arn "$CLUSTER_ARN" \
+  --secret-arn "$SECRET_ARN" --database greenroom --sql "SELECT version()"
+```
 
 ## Scripts
 

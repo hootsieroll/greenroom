@@ -65,6 +65,10 @@ a CDK change, not an application change.
   password lives in Secrets Manager and is used only for administration.
 - **Migrations:** CI cannot reach the private database, so `prisma migrate deploy` runs
   in a small migration Lambda inside the VPC. CI invokes it after each deploy.
+- **Admin access (added 2026-12-07):** the RDS Data API is on, so a person can run admin
+  SQL (creating roles, one-off checks) over HTTPS as the master user with `aws rds-data`,
+  without a bastion, NAT or VPN. It is authorized by IAM plus read access to the master
+  secret and costs nothing while idle. Apps never use it; they connect with IAM auth.
 - **Backups:** automated backups, 7-day retention. Deletion protection on.
 - **Local development:** a Docker PostgreSQL container on the same major version, with `pg_trgm` enabled.
 
