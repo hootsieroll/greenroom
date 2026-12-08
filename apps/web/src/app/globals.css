@@ -1,26 +1,51 @@
 @import "tailwindcss";
 
+/*
+ * Greenroom palette: a dark backstage room, warm paper text, one stage-light green.
+ * Light mode is the default; dark follows the visitor's system setting.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --bg: #f7f5ef;
+  --panel: #ffffff;
+  --ink: #1b1d1a;
+  --muted: #5c6159;
+  --line: #e3e0d6;
+  --accent: #1f7a4d;
+  --accent-soft: #e2f1e8;
+  --warn: #9a6400;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --bg: #0f1210;
+    --panel: #171b18;
+    --ink: #ecebe4;
+    --muted: #9aa197;
+    --line: #2a302b;
+    --accent: #5fd19a;
+    --accent-soft: #17291f;
+    --warn: #e0b057;
   }
 }
 
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-warn: var(--warn);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+::selection {
+  background: var(--accent-soft);
 }

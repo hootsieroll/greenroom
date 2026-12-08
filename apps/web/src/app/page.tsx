@@ -1,69 +1,100 @@
-import Image from "next/image";
+import Link from "next/link";
+import { Section } from "@/components/chrome";
+import { UpcomingStrip } from "./upcoming";
+
+const POSSIBLE = [
+  {
+    title: "Power a listings site",
+    body: "A local calendar pulls Greenroom's feed instead of typing in every show, and spends its time on curation and community.",
+    href: "/partners/",
+  },
+  {
+    title: "Ask an AI assistant",
+    body: "Through the MCP server, any assistant can answer “what's on Friday in West Asheville under $20?” with real, sourced data.",
+    href: "/developers/#mcp",
+  },
+  {
+    title: "Build your own app",
+    body: "A public, documented REST API with open CORS: a venue map, a bot or a calendar, straight from the browser.",
+    href: "/developers/",
+  },
+];
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <>
+      <section className="mx-auto max-w-6xl px-4 pt-16 pb-10 sm:px-6 sm:pt-24">
+        <p className="font-mono text-xs uppercase tracking-widest text-accent">
+          Asheville, NC · live-music data
+        </p>
+        <h1 className="mt-4 max-w-4xl text-4xl font-semibold tracking-tight sm:text-6xl">
+          An AI agent reads venue sites. You get clean, deduplicated show listings.
+        </h1>
+        <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted">
+          Greenroom collects gig listings from venues&apos; own websites, turns them into structured
+          events, removes duplicates, and links every event back to its sources. It is a data layer:
+          a public API and MCP server that listings sites, apps and AI assistants can build on.
+        </p>
+        <div className="mt-8 flex flex-wrap gap-3">
+          <Link
+            href="/architecture/"
+            className="rounded-lg bg-accent px-4 py-2 font-medium text-bg hover:opacity-90"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+            See how it works
+          </Link>
+          <Link
+            href="/explore/"
+            className="rounded-lg border border-line px-4 py-2 font-medium hover:border-accent"
           >
-            Documentation
-          </a>
+            Explore the live data
+          </Link>
         </div>
-      </main>
-    </div>
+      </section>
+
+      <Section title="Coming up">
+        <UpcomingStrip />
+      </Section>
+
+      <Section title="What you can build on it">
+        <ul className="grid gap-4 md:grid-cols-3">
+          {POSSIBLE.map((p) => (
+            <li key={p.title}>
+              <Link
+                href={p.href}
+                className="block h-full rounded-lg border border-line bg-panel p-5 hover:border-accent/60"
+              >
+                <h3 className="font-semibold">{p.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-muted">{p.body}</p>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section title="Built on AWS, end to end">
+        <div className="grid gap-4 rounded-lg border border-line bg-panel p-5 font-mono text-sm sm:grid-cols-4">
+          {[
+            ["Collect", "Strands agent on Bedrock AgentCore"],
+            ["Move", "MCP tools on AgentCore Gateway → SQS"],
+            ["Store", "Aurora Serverless v2, scales to zero"],
+            ["Serve", "NestJS on Lambda, HTTP API, MCP"],
+          ].map(([k, v], i) => (
+            <div key={k}>
+              <div className="text-xs uppercase tracking-widest text-accent">
+                {String(i + 1).padStart(2, "0")} {k}
+              </div>
+              <div className="mt-1 text-muted">{v}</div>
+            </div>
+          ))}
+        </div>
+        <p className="mt-3 text-sm text-muted">
+          No NAT gateway, no servers left running, about a dollar a month while idle.{" "}
+          <Link className="underline hover:text-ink" href="/architecture/">
+            Take the tour
+          </Link>
+          .
+        </p>
+      </Section>
+    </>
   );
 }

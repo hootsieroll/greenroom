@@ -14,6 +14,8 @@ next-env.d.ts
 dist/
 build/
 coverage/
+# ...but not the web app's /coverage page
+!apps/web/src/app/coverage/
 
 # ---- AWS CDK (infra) ----
 cdk.out/

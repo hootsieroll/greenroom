@@ -129,8 +129,10 @@ flowchart LR
    - **Public MCP server**: read-only tools such as `search_events`, `get_event`,
      `list_venues` and `events_on_date`, served over HTTP and sharing the REST service layer.
 
-4. **Web** (`apps/web`, Next.js): search and calendar views, plus server-rendered event
-   and venue pages for SEO. It talks only to the API.
+4. **Web** (`apps/web`, Next.js): the front door for builders: an architecture tour, a live
+   demo explorer, coverage, developer docs and a partner page. It talks only to the API.
+   _(Amended 2026-12-07: Greenroom is a data layer for listings sites, not a rival one, so
+   no search-indexed event pages; a static site. See ADR-004.)_
 
 5. **Data:** PostgreSQL on RDS in private isolated subnets.
    - `venues`, `events`, and `event_sources` (provenance: source URL, fetch time, S3
@@ -257,7 +259,7 @@ Rough monthly cost (estimates only, to be replaced with measured figures after t
 
 - ADR-002: Monorepo and tooling (pnpm workspaces, uv, task runner)
 - ADR-003: Database hosting (RDS db.t4g.micro vs Aurora Serverless v2 scaling to zero)
-- ADR-004: Hosting Next.js on AWS (OpenNext on Lambda + CloudFront vs Amplify Hosting vs static export)
+- ADR-004: Hosting the web app on AWS (static export on S3 + CloudFront)
 - ADR-005: Event contract, code generation and versioning
 - ADR-006: Source acquisition policy (robots.txt and terms, social media, flyers)
 - ADR-007: Deduplication strategy
