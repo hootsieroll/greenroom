@@ -1,0 +1,31 @@
+{
+  "source": {
+    "sourceId": "src_the-grey-eagle_1",
+    "type": "venue_site",
+    "url": "https://www.thegreyeagle.com/calendar/",
+    "name": "The Grey Eagle calendar",
+    "venueId": "ven_the-grey-eagle"
+  },
+  "now": "2026-12-08T02:30:24+00:00",
+  "maxDetailPages": 5,
+  "pages": {
+    "https://www.thegreyeagle.com/calendar/": "000.html",
+    "https://www.thegreyeagle.com/event/holiday-movie-night/special-events-at-the-grey-eagle-music-hall/asheville-north-carolina/": "001.html",
+    "https://www.thegreyeagle.com/event/isaac-hadden-x-new-dawn-starkestra/special-events-at-the-grey-eagle-music-hall/asheville-north-carolina/": "002.html",
+    "https://www.thegreyeagle.com/event/a-beloved-holiday/special-events-at-the-grey-eagle-music-hall/asheville-north-carolina/": "003.html",
+    "https://www.thegreyeagle.com/event/big-blue-w-derian-blane/special-events-at-the-grey-eagle-music-hall/asheville-north-carolina/": "004.html",
+    "https://www.thegreyeagle.com/event/chatham-county-line-winter-wilder-holiday-tour-2026/grey-eagle-music-hall/asheville-north-carolina/": "005.html"
+  },
+  "contentTypes": {
+    "https://www.thegreyeagle.com/calendar/": "text/html; charset=UTF-8",
+    "https://www.thegreyeagle.com/event/holiday-movie-night/special-events-at-the-grey-eagle-music-hall/asheville-north-carolina/": "text/html; charset=UTF-8",
+    "https://www.thegreyeagle.com/event/isaac-hadden-x-new-dawn-starkestra/special-events-at-the-grey-eagle-music-hall/asheville-north-carolina/": "text/html; charset=UTF-8",
+    "https://www.thegreyeagle.com/event/a-beloved-holiday/special-events-at-the-grey-eagle-music-hall/asheville-north-carolina/": "text/html; charset=UTF-8",
+    "https://www.thegreyeagle.com/event/big-blue-w-derian-blane/special-events-at-the-grey-eagle-music-hall/asheville-north-carolina/": "text/html; charset=UTF-8",
+    "https://www.thegreyeagle.com/event/chatham-county-line-winter-wilder-holiday-tour-2026/grey-eagle-music-hall/asheville-north-carolina/": "text/html; charset=UTF-8"
+  },
+  "blocked": [],
+  "contentSignals": {},
+  "expectStatus": "submitted",
+  "expectMethod": "jsonld_detail"
+}

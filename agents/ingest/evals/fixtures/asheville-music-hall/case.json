@@ -1,0 +1,29 @@
+{
+  "source": {
+    "sourceId": "src_asheville-music-hall_1",
+    "type": "venue_site",
+    "url": "https://ashevillemusichall.com/all-shows/",
+    "name": "Asheville Music Hall shows",
+    "venueId": "ven_asheville-music-hall"
+  },
+  "now": "2026-12-08T02:32:03+00:00",
+  "maxDetailPages": 5,
+  "pages": {
+    "https://ashevillemusichall.com/all-shows/": "000.html",
+    "https://ashevillemusichall.com/event/karaoke-for-dat-azz-10/the-one-stop/": "001.html",
+    "https://ashevillemusichall.com/event/daniel-donatos-cosmic-country-down-one-horse-unplugged-acoustic-w-s-g-aron-magner-disco-biscuits/asheville-music-hall-live-music/": "002.html",
+    "https://ashevillemusichall.com/event/gill-francis-band/the-one-stop/": "003.html"
+  },
+  "contentTypes": {
+    "https://ashevillemusichall.com/all-shows/": "text/html; charset=UTF-8",
+    "https://ashevillemusichall.com/event/karaoke-for-dat-azz-10/the-one-stop/": "text/html; charset=UTF-8",
+    "https://ashevillemusichall.com/event/daniel-donatos-cosmic-country-down-one-horse-unplugged-acoustic-w-s-g-aron-magner-disco-biscuits/asheville-music-hall-live-music/": "text/html; charset=UTF-8",
+    "https://ashevillemusichall.com/event/gill-francis-band/the-one-stop/": "text/html; charset=UTF-8"
+  },
+  "blocked": [],
+  "contentSignals": {},
+  "expectStatus": "submitted",
+  "expectMethod": "model",
+  "needsModel": true,
+  "expectStatusWithoutModel": "needs_model"
+}
