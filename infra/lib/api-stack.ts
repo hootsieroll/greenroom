@@ -27,10 +27,14 @@ import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
 import type { Construct } from "constructs";
 import { APP_DB_USER, DB_PORT, type GreenroomDataStack } from "./data-stack.js";
 
-/** Built by `pnpm --filter @greenroom/api build` (tsc, then esbuild). */
-export const API_BUNDLE_DIR = fileURLToPath(
-  new URL("../../apps/api/dist-lambda/", import.meta.url),
-);
+/**
+ * One Lambda bundle per apps/api entry point, built by `pnpm --filter @greenroom/api build`
+ * (tsc, then esbuild) into `apps/api/dist-lambda/<name>/` (see apps/api/scripts/bundle.mjs).
+ */
+export const lambdaBundleDir = (name: string): string =>
+  fileURLToPath(new URL(`../../apps/api/dist-lambda/${name}/`, import.meta.url));
+
+export const API_BUNDLE_DIR = lambdaBundleDir("api");
 
 /**
  * Stage-wide throttle for the public API until ADR-009 sets real limits. API Gateway

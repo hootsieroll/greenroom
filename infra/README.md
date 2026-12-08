@@ -3,14 +3,15 @@
 AWS CDK app (TypeScript), workspace package `@greenroom/infra`. One stack per concern
 ([ADR-001](../docs/adr/0001-overall-architecture.md)):
 
-| Stack           | Contents                                                              | Status  |
-| --------------- | --------------------------------------------------------------------- | ------- |
-| `GreenroomCi`   | GitHub OIDC provider, deploy and PR roles, $25/month budget           | written |
-| `GreenroomData` | Isolated VPC (no NAT/IGW), Aurora PostgreSQL Serverless v2, S3 bucket | written |
-| `GreenroomApi`  | NestJS REST Lambda in the VPC, HTTP API (SQS + DLQ, MCP later)        | written |
-| `Agent`         | ECR image, AgentCore Runtime, Gateway, EventBridge Scheduler          | later   |
-| `Web`           | Next.js hosting (ADR-004)                                             | later   |
-| `Observability` | Dashboards, alarms, log retention                                     | later   |
+| Stack             | Contents                                                              | Status  |
+| ----------------- | --------------------------------------------------------------------- | ------- |
+| `GreenroomCi`     | GitHub OIDC provider, deploy and PR roles, $25/month budget           | written |
+| `GreenroomData`   | Isolated VPC (no NAT/IGW), Aurora PostgreSQL Serverless v2, S3 bucket | written |
+| `GreenroomApi`    | NestJS REST Lambda in the VPC, HTTP API (public MCP later)            | written |
+| `GreenroomIngest` | AgentCore Gateway + 3 MCP tool Lambdas, SQS + DLQ, ingest worker      | written |
+| `Agent`           | ECR image, AgentCore Runtime, EventBridge Scheduler                   | later   |
+| `Web`             | Next.js hosting (ADR-004)                                             | later   |
+| `Observability`   | Dashboards, alarms, log retention                                     | later   |
 
 The CDK CLI (`aws-cdk`) is a dev dependency, so no global `cdk` is needed. The app runs from
 source with `tsx` (see `cdk.json`); nothing is compiled. Every resource is tagged
@@ -148,7 +149,7 @@ aws rds-data execute-statement --profile greenroom --resource-arn "$CLUSTER_ARN"
 The public read-only REST API ([`apps/api`](../apps/api/README.md)).
 
 - **Lambda** `ApiFunction`: Node.js 24, arm64, 1024 MB, 29 s timeout, code from
-  `apps/api/dist-lambda/` (build `@greenroom/api` first; Turborepo does it before `infra`
+  `apps/api/dist-lambda/api/` (build `@greenroom/api` first; Turborepo does it before `infra`
   tests). Runs in the isolated subnets with only `DbClientSecurityGroup`, so it can reach
   the database and nothing else. Connects as `greenroom_app` with RDS IAM auth
   (`grantConnect`); the runtime CA bundle (`NODE_EXTRA_CA_CERTS`) lets it verify Aurora's
@@ -164,6 +165,48 @@ The public read-only REST API ([`apps/api`](../apps/api/README.md)).
 Cost at demo traffic: Lambda and HTTP API stay within or near the free tier (HTTP API is
 $1 per million requests); logs are a few cents. Each request after a quiet spell also wakes
 Aurora (see `GreenroomData` cost).
+
+## `GreenroomIngest`
+
+The ingest write path ([ADR-001](../docs/adr/0001-overall-architecture.md) §2–3): what the
+Python agents call, and what turns their candidates into events. Code in
+[`apps/api`](../apps/api/README.md#ingest-tools-agentcore-gateway); takes `data` as a prop like
+`GreenroomApi`.
+
+- **AgentCore Gateway** `greenroom-ingest-tools` (the stable `aws-bedrockagentcore` L2 in
+  aws-cdk-lib 2.278): MCP protocol, **IAM inbound auth** (callers sign with SigV4 and need
+  `bedrock-agentcore:InvokeGateway`; `grantInvokeTools(grantee)` grants it, for the Agent
+  stack's runtime role later). Exception level `DEBUG`, so a tool's error message (which
+  contract fields were wrong) reaches the agent. Its service role may only invoke the three
+  tool Lambdas.
+- **Three Lambda targets**, one per tool; the target name is the bundle name, so MCP clients
+  see `lookup-events___lookup_events`, `get-sources___get_sources` and
+  `submit-event-candidates___submit_event_candidates`. Each tool's schema is built at synth
+  time from the emitted contract schema (`packages/contracts/schema/tools/*.input.schema.json`).
+  A Gateway Lambda tool schema keeps only `type`, `description`, `properties`, `required` and
+  `items`, so enums, constants and date-time formats are written into the descriptions; the
+  Lambdas validate the full contract.
+  - `LookupEventsFunction`, `GetSourcesFunction`: 1024 MB, 30 s (Aurora may be resuming), in
+    the isolated subnets with `DbClientSecurityGroup`, `greenroom_app` over IAM auth.
+  - `SubmitEventCandidatesFunction`: 256 MB, 15 s, **outside the VPC** (reaches SQS with no
+    NAT or endpoint); may only `sqs:SendMessage` to the candidates queue.
+- **`CandidatesQueue`** (4-day retention, 12-minute visibility timeout = 6 × the worker
+  timeout) with **`CandidatesDlq`** (14 days) after 3 receives. Both SQS-managed SSE and
+  TLS-only. No alarms yet (Observability stack).
+- **`IngestWorkerFunction`**: 1024 MB, 2 min, in the VPC like the readers. SQS event source:
+  batches of 5, partial batch failures (`ReportBatchItemFailures`), at most 2 concurrent
+  instances (the lowest Lambda allows) to bound database connections. It needs no SQS access
+  from inside the VPC: the Lambda service polls the queue.
+- JSON logs, 30 days, for all four functions.
+- Outputs: `GatewayUrl`, `GatewayArn`, `CandidatesQueueUrl`, `CandidatesDlqUrl`.
+- cdk-nag: L1 and IAM4 (the AWS managed Lambda execution policies) per function as in
+  `GreenroomApi`; SQS3 on the DLQ (it is the DLQ); IAM5 for `<function-arn>:*` on each tool
+  Lambda in the Gateway role (CDK's `grantInvoke` covers versions and aliases), one finding ID
+  per function.
+
+Cost: at a daily run, Lambda and SQS stay in the free tier; Gateway is billed per MCP call
+(a few hundred calls a day is cents a month, estimate to be replaced by the cost report). Each
+worker or reader invocation may wake Aurora (see `GreenroomData` cost).
 
 ## Scripts
 
