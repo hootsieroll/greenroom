@@ -41,8 +41,10 @@ MCP server and the migration Lambda all share one schema and one generated clien
 ## Database users (run once per database, by hand, as the master user)
 
 Migrations do not create roles: `rds_iam` exists only on RDS/Aurora, and the migration must
-also run on a local PostgreSQL. After the first deploy, connect as `greenroom_admin` (password
-in the RDS-managed secret, `AdminSecretArn` output of `GreenroomData`) and run:
+also run on a local PostgreSQL. After the first deploy **and the first migration**, connect as
+`greenroom_admin` (password in the RDS-managed secret, `AdminSecretArn` output of
+`GreenroomData`; the [Data API](../../infra/README.md#admin-sql-through-the-data-api) is the
+way in from outside the VPC) and run:
 
 ```sql
 CREATE ROLE greenroom_app LOGIN;
@@ -52,7 +54,14 @@ GRANT USAGE ON SCHEMA public TO greenroom_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO greenroom_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO greenroom_app;
+-- Prisma's migration history belongs to the migrator alone.
+REVOKE ALL ON TABLE "_prisma_migrations" FROM greenroom_app;
 ```
 
-The API Lambdas then connect as `greenroom_app` with an IAM auth token
+The `REVOKE` needs `_prisma_migrations` to exist, hence running this after the first
+migration. The API Lambdas then connect as `greenroom_app` with an IAM auth token
 (`GreenroomDataStack.grantConnect`). Migrations run as the master user.
+
+Done for the AWS database on 2026-12-07: the `init` migration was applied through the Data API
+in one transaction, with its `_prisma_migrations` row written as `prisma migrate deploy` would,
+and this SQL was run after it.
