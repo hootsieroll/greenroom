@@ -27,7 +27,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "format": "prettier --write .",
-    "migration:sql": "prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script"
+    "migration:sql": "prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script",
+    "seed:sql": "tsx seed/seed-sql.ts"
   },
   "dependencies": {
     "@prisma/client": "7.10.1"

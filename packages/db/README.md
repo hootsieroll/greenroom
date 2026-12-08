@@ -24,6 +24,26 @@ MCP server and the migration Lambda all share one schema and one generated clien
 | `build`         | Compiles `src/` (helpers and the generated client) to `dist/`      |
 | `test`          | vitest: helpers, migration drift, contract alignment (no database) |
 | `migration:sql` | Prints the whole schema as SQL (`migrate diff --from-empty`)       |
+| `seed:sql`      | Prints the venue and source seed as upsert SQL (`seed/`)           |
+
+## Seed data: venues and sources
+
+`seed/venues.ts` lists the starter venues (Asheville, plus Sierra Nevada in Mills River)
+and the public schedule page of each, which becomes a `venue_site` source for the ingest
+agent. Every address and URL was checked on 2026-12-07. `pnpm seed:sql` turns it into
+upsert SQL keyed on venue slug and source URL, so running it again updates rows instead of
+duplicating them.
+
+- Local: `pnpm -s seed:sql | psql "$DATABASE_URL"`.
+- AWS: run each statement through the
+  [Data API](../../infra/README.md#admin-sql-through-the-data-api), in one transaction.
+  Seeded on 2026-12-07.
+
+Left out on purpose: venues that have closed (Salvage Station, The Mothlight, Isis Music Hall),
+and venues whose schedule lives only on Instagram, since Greenroom does no logged-in scraping
+(5 Walnut Wine Bar). Several venue sites also publish iCal or RSS feeds of their calendars
+(for example The Grey Eagle's `/calendar/feed/`); the agent should prefer a feed over
+extracting from the page where one exists.
 
 ## Changing the schema
 
