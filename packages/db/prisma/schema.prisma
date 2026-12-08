@@ -1,0 +1,295 @@
+// Greenroom database schema (ADR-010). The API owns this database (ADR-001).
+//
+// - Shapes follow the zod contract in packages/contracts (ADR-005);
+//   test/contract-alignment.test.ts checks enums, nullability and lengths.
+// - Every timestamp is timestamptz. Local dates (`startsOn`) are computed in the
+//   event's IANA time zone by the ingest worker, never by the database session.
+// - Dedupe keys (`normalized*`, `startsOn`) are written by the ingest worker with
+//   the helpers in src/normalize.ts, so the API and tests share one definition.
+//
+// After changing this file: `pnpm --filter @greenroom/db migration:sql` and see
+// README.md ("Changing the schema").
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  // Still a preview feature in Prisma 7.10: lets the schema (and so the
+  // migration) own `CREATE EXTENSION pg_trgm`, used by the fuzzy-dedupe indexes.
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [pg_trgm]
+}
+
+// ---------------------------------------------------------------------------
+// Enums. Database values are the contract's wire values; client names are
+// valid identifiers (`18_plus` cannot be one).
+// ---------------------------------------------------------------------------
+
+enum SourceType {
+  venue_site
+  social
+  calendar
+  flyer
+  submission
+}
+
+enum AgeRestriction {
+  all_ages
+  age_18_plus @map("18_plus")
+  age_21_plus @map("21_plus")
+  unknown
+}
+
+enum EventStatus {
+  scheduled
+  cancelled
+  postponed
+  sold_out
+}
+
+enum PerformerRole {
+  headliner
+  support
+}
+
+enum IngestRunStatus {
+  running
+  succeeded
+  partial
+  failed
+}
+
+/// What the ingest worker did with a candidate.
+enum CandidateOutcome {
+  /// Received, not processed yet.
+  pending
+  /// No matching event existed; a new event was created from it.
+  created
+  /// Matched an existing event and updated or confirmed it.
+  merged
+  /// Matched an existing event but changed nothing (same content hash).
+  unchanged
+  /// Failed validation or a business rule; see rejectReason.
+  rejected
+}
+
+// ---------------------------------------------------------------------------
+// Public shapes: Venue, Event, Performer
+// ---------------------------------------------------------------------------
+
+model Venue {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  slug           String   @unique @db.VarChar(100)
+  name           String   @db.VarChar(200)
+  /// normalizeName(name): venue matching for candidates without a venueId.
+  normalizedName String   @db.VarChar(200)
+  /// Other names sources use for this venue, normalized ("the orange peel" → "orange peel").
+  aliases        String[] @default([]) @db.VarChar(200)
+  street         String?  @db.VarChar(200)
+  city           String   @db.VarChar(100)
+  /// Two-letter US state code.
+  region         String   @db.Char(2)
+  postalCode     String?  @db.VarChar(10)
+  timezone       String   @db.VarChar(64)
+  websiteUrl     String?  @db.VarChar(2048)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  events  Event[]
+  sources Source[]
+
+  @@unique([normalizedName, city, region])
+  @@index([aliases], type: Gin)
+}
+
+model Performer {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  /// Name as first seen.
+  name           String   @db.VarChar(200)
+  /// normalizeName(name). One performer per normalized name.
+  normalizedName String   @unique @db.VarChar(200)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  events EventPerformer[]
+
+  @@index([normalizedName(ops: raw("gin_trgm_ops"))], type: Gin, map: "Performer_normalizedName_trgm_idx")
+}
+
+/// A deduplicated event: one row per show, however many sources list it.
+model Event {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  venueId         String         @db.Uuid
+  title           String         @db.VarChar(300)
+  /// normalizeTitle(title). Dedupe key, with venueId and startsOn.
+  normalizedTitle String         @db.VarChar(300)
+  startsAt        DateTime       @db.Timestamptz(3)
+  /// Calendar date of startsAt in `timezone`. Dedupe key: sources disagree on
+  /// doors vs show time far more often than on the date.
+  startsOn        DateTime       @db.Date
+  doorsAt         DateTime?      @db.Timestamptz(3)
+  endsAt          DateTime?      @db.Timestamptz(3)
+  timezone        String         @db.VarChar(64)
+  isFree          Boolean
+  priceMin        Decimal?       @db.Decimal(8, 2)
+  priceMax        Decimal?       @db.Decimal(8, 2)
+  /// Always USD in contract v1.
+  priceCurrency   String         @default("USD") @db.Char(3)
+  priceNotes      String?        @db.VarChar(500)
+  ageRestriction  AgeRestriction
+  status          EventStatus
+  ticketUrl       String?        @db.VarChar(2048)
+  description     String?        @db.VarChar(5000)
+  genres          String[]       @default([]) @db.VarChar(50)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+
+  venue      Venue            @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  performers EventPerformer[]
+  sources    EventSource[]
+  candidates RawCandidate[]
+
+  /// Exact dedupe: same venue, same local date, same normalized title.
+  @@unique([venueId, startsOn, normalizedTitle], map: "Event_dedupe_key")
+  /// Calendar and lookup_events queries.
+  @@index([startsAt])
+  /// Fuzzy dedupe (pg_trgm similarity) within a venue and date.
+  @@index([normalizedTitle(ops: raw("gin_trgm_ops"))], type: Gin, map: "Event_normalizedTitle_trgm_idx")
+}
+
+model EventPerformer {
+  eventId      String        @db.Uuid
+  performerId  String        @db.Uuid
+  role         PerformerRole
+  /// Position on the bill, 0 = first listed.
+  billingOrder Int           @db.SmallInt
+
+  event     Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  performer Performer @relation(fields: [performerId], references: [id], onDelete: Restrict)
+
+  @@id([eventId, performerId])
+  @@index([performerId])
+}
+
+/// A public source listing an event: Event.sources in the contract.
+model EventSource {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  eventId     String     @db.Uuid
+  /// The configured source this listing came from, when known.
+  sourceId    String?    @db.Uuid
+  type        SourceType
+  url         String     @db.VarChar(2048)
+  firstSeenAt DateTime   @default(now()) @db.Timestamptz(3)
+  lastSeenAt  DateTime   @default(now()) @db.Timestamptz(3)
+
+  event  Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  source Source? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  @@unique([eventId, url])
+  @@index([sourceId])
+}
+
+// ---------------------------------------------------------------------------
+// Ingest: sources, runs and raw candidates
+// ---------------------------------------------------------------------------
+
+/// A place the agents check: SourceRecord in the get_sources tool.
+model Source {
+  id                 String     @id @default(uuid(7)) @db.Uuid
+  type               SourceType
+  url                String     @unique @db.VarChar(2048)
+  name               String     @db.VarChar(200)
+  venueId            String?    @db.Uuid
+  active             Boolean    @default(true)
+  /// get_sources(dueOnly) returns sources not fetched within this interval.
+  fetchIntervalHours Int        @default(24) @db.SmallInt
+  lastFetchedAt      DateTime?  @db.Timestamptz(3)
+  lastContentHash    String?    @db.VarChar(128)
+  createdAt          DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime   @updatedAt @db.Timestamptz(3)
+
+  venue        Venue?         @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  eventSources EventSource[]
+  candidates   RawCandidate[]
+
+  @@index([venueId])
+}
+
+/// One run of the ingest agents. The agents choose the id (ingestRunId); the
+/// worker creates the row from the first message it sees.
+model IngestRun {
+  id                 String          @id @db.VarChar(128)
+  status             IngestRunStatus @default(running)
+  startedAt          DateTime        @default(now()) @db.Timestamptz(3)
+  finishedAt         DateTime?       @db.Timestamptz(3)
+  candidatesReceived Int             @default(0)
+  candidatesCreated  Int             @default(0)
+  candidatesMerged   Int             @default(0)
+  candidatesRejected Int             @default(0)
+  notes              String?         @db.VarChar(2000)
+
+  candidates RawCandidate[]
+
+  @@index([startedAt])
+}
+
+/// An EventCandidate exactly as received, plus what the worker did with it.
+/// The link to the canonical event is `eventId`.
+model RawCandidate {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  /// EventCandidate.candidateKey: stable per source listing across runs.
+  candidateKey     String           @db.VarChar(256)
+  ingestRunId      String           @db.VarChar(128)
+  /// EventCandidatesSubmitted.messageId of the SQS message that carried it.
+  messageId        String           @db.Uuid
+  schemaVersion    String           @db.VarChar(8)
+  sourceType       SourceType
+  sourceUrl        String           @db.VarChar(2048)
+  sourceFetchedAt  DateTime         @db.Timestamptz(3)
+  /// S3 key in the artifacts bucket (GreenroomData).
+  snapshotKey      String           @db.VarChar(1024)
+  /// Matched configured source (by URL), if any.
+  sourceId         String?          @db.Uuid
+  /// venue.venueId as submitted: a hint, not a foreign key.
+  venueIdHint      String?          @db.VarChar(64)
+  venueName        String           @db.VarChar(200)
+  venueAddress     String?          @db.VarChar(300)
+  title            String           @db.VarChar(300)
+  startsAt         DateTime         @db.Timestamptz(3)
+  timezone         String           @db.VarChar(64)
+  confidence       Float            @db.Real
+  uncertainFields  String[]         @default([]) @db.VarChar(100)
+  extractedByAgent String           @db.VarChar(100)
+  extractedByModel String           @db.VarChar(200)
+  /// The full EventCandidate JSON, for replay and evals.
+  payload          Json             @db.JsonB
+  /// SHA-256 of the canonical payload without run-specific fields; equal hashes
+  /// across runs mean the listing did not change.
+  contentHash      String           @db.Char(64)
+  // Dedupe keys, computed with src/normalize.ts.
+  normalizedTitle  String           @db.VarChar(300)
+  normalizedVenue  String           @db.VarChar(200)
+  startsOn         DateTime         @db.Date
+  outcome          CandidateOutcome @default(pending)
+  rejectReason     String?          @db.VarChar(1000)
+  /// The canonical event this candidate created or merged into.
+  eventId          String?          @db.Uuid
+  /// Similarity score of the fuzzy match, when one was used (0–1).
+  matchScore       Float?           @db.Real
+  receivedAt       DateTime         @default(now()) @db.Timestamptz(3)
+  processedAt      DateTime?        @db.Timestamptz(3)
+
+  ingestRun IngestRun @relation(fields: [ingestRunId], references: [id], onDelete: Cascade)
+  source    Source?   @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  event     Event?    @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  /// Idempotency: an SQS redelivery of the same candidate in the same run is a no-op.
+  @@unique([ingestRunId, candidateKey])
+  /// History of one listing across runs.
+  @@index([candidateKey, receivedAt])
+  @@index([eventId])
+  @@index([outcome])
+}

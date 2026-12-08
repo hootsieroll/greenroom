@@ -15,3 +15,4 @@ new ADR (or a dated amendment) that points back to the old one.
 | 007 | Deduplication strategy | Not yet written |
 | 008 | Agent framework, orchestration and per-agent models | Not yet written |
 | 009 | Public API and MCP access | Not yet written |
+| [010](0010-data-model.md) | Data model and dedupe keys | Proposed |

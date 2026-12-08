@@ -1,6 +1,7 @@
 import { App, Tags, Validations } from "aws-cdk-lib";
 import { AwsSolutionsChecks } from "cdk-nag";
 import { GreenroomCiStack } from "./ci-stack.js";
+import { GreenroomDataStack } from "./data-stack.js";
 
 export const REGION = "us-east-1";
 export const BUDGET_EMAIL_CONTEXT_KEY = "budgetEmail";
@@ -28,7 +29,10 @@ export function resolveBudgetEmail(app: App, env: NodeJS.ProcessEnv): string {
 }
 
 /** Adds every Greenroom stack to `app`. Shared by bin/greenroom.ts and the tests. */
-export function buildApp(app: App, options: BuildAppOptions = {}): { ci: GreenroomCiStack } {
+export function buildApp(
+  app: App,
+  options: BuildAppOptions = {},
+): { ci: GreenroomCiStack; data: GreenroomDataStack } {
   const env = options.env ?? process.env;
 
   const region = env.CDK_DEFAULT_REGION ?? REGION;
@@ -46,8 +50,14 @@ export function buildApp(app: App, options: BuildAppOptions = {}): { ci: Greenro
     budgetEmail: resolveBudgetEmail(app, env),
   });
 
+  const data = new GreenroomDataStack(app, "GreenroomData", {
+    env: stackEnv,
+    description:
+      "Greenroom data: isolated VPC (no NAT), Aurora PostgreSQL Serverless v2, artifacts bucket (ADR-003).",
+  });
+
   Tags.of(app).add("project", "greenroom");
   Validations.of(app).addPlugins(new AwsSolutionsChecks(app, { verbose: true }));
 
-  return { ci };
+  return { ci, data };
 }

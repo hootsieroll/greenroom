@@ -3,14 +3,14 @@
 AWS CDK app (TypeScript), workspace package `@greenroom/infra`. One stack per concern
 ([ADR-001](../docs/adr/0001-overall-architecture.md)):
 
-| Stack           | Contents                                                             | Status  |
-| --------------- | -------------------------------------------------------------------- | ------- |
-| `GreenroomCi`   | GitHub OIDC provider, deploy and PR roles, $25/month budget          | written |
-| `Data`          | VPC (private isolated subnets, no NAT), RDS PostgreSQL, S3 snapshots | later   |
-| `Api`           | NestJS Lambdas, HTTP API, SQS + DLQ                                  | later   |
-| `Agent`         | ECR image, AgentCore Runtime, Gateway, EventBridge Scheduler         | later   |
-| `Web`           | Next.js hosting (ADR-004)                                            | later   |
-| `Observability` | Dashboards, alarms, log retention                                    | later   |
+| Stack           | Contents                                                              | Status  |
+| --------------- | --------------------------------------------------------------------- | ------- |
+| `GreenroomCi`   | GitHub OIDC provider, deploy and PR roles, $25/month budget           | written |
+| `GreenroomData` | Isolated VPC (no NAT/IGW), Aurora PostgreSQL Serverless v2, S3 bucket | written |
+| `Api`           | NestJS Lambdas, HTTP API, SQS + DLQ                                   | later   |
+| `Agent`         | ECR image, AgentCore Runtime, Gateway, EventBridge Scheduler          | later   |
+| `Web`           | Next.js hosting (ADR-004)                                             | later   |
+| `Observability` | Dashboards, alarms, log retention                                     | later   |
 
 The CDK CLI (`aws-cdk`) is a dev dependency, so no global `cdk` is needed. The app runs from
 source with `tsx` (see `cdk.json`); nothing is compiled. Every resource is tagged
@@ -50,6 +50,81 @@ export GREENROOM_BUDGET_EMAIL=you@example.com
 ```
 
 Every command that runs the app needs it, including `cdk bootstrap`, `diff` and `deploy`.
+
+## `GreenroomData`
+
+The data layer ([ADR-003](../docs/adr/0003-database-hosting.md),
+[ADR-010](../docs/adr/0010-data-model.md)). Schema and migrations live in
+[`packages/db`](../packages/db/README.md).
+
+- **VPC** `10.40.0.0/16`, two private isolated `/24` subnets in `us-east-1a` and `us-east-1b`.
+  No public subnet, no internet gateway, no NAT, no routes beyond the VPC: anything that needs
+  an AWS service from inside adds a VPC endpoint in its own stack. Rejected traffic is logged
+  to the artifacts bucket (`vpc-flow-logs/`, 30 days). The AZs are fixed in code so synth
+  never looks them up (a lookup would write the account ID into `cdk.context.json`).
+- **Aurora PostgreSQL 17.9 Serverless v2**, one writer, `0`–`2` ACU, auto-pause after 10
+  minutes idle. IAM database auth on; storage encrypted with the AWS managed `aws/rds` key;
+  deletion protection; `Snapshot` on delete or replacement; 7-day backups (07:00–07:30 UTC),
+  maintenance Sunday 08:00 UTC; auto minor upgrades on; Performance Insights off; RDS Extended
+  Support opted out. Database `greenroom`, master user `greenroom_admin`.
+- **Master secret**: RDS-managed (`ManageMasterUserPassword`), so RDS creates and rotates it in
+  Secrets Manager with no rotation Lambda and no Secrets Manager endpoint. Admin and migrations
+  only; apps use IAM auth.
+- **Security groups**: `DbSecurityGroup` on the cluster admits 5432 only from
+  `DbClientSecurityGroup`. Later stacks put that client group on their Lambdas; nothing else
+  can reach the database.
+- **Artifacts bucket**: raw source snapshots (`snapshots/`, expire after 365 days, the
+  `EventCandidate.source.snapshotKey`), flow logs. Block public access, SSL only (TLS 1.2+),
+  S3-managed encryption, bucket-owner-enforced, retained on stack delete.
+- Termination protection on. Outputs: `ClusterEndpoint`, `AdminSecretArn`,
+  `ArtifactsBucketName`.
+
+### For later stacks
+
+`GreenroomDataStack` exposes typed properties, never SSM parameters:
+
+```ts
+const { data } = buildApp(app);
+new GreenroomApiStack(app, "GreenroomApi", {
+  vpc: data.vpc,
+  dbClientSecurityGroup: data.dbClientSecurityGroup,
+  clusterEndpoint: data.clusterEndpoint, // hostname + port
+  databaseName: data.databaseName,
+  artifactsBucket: data.artifactsBucket,
+});
+data.grantConnect(apiFunction); // rds-db:connect as greenroom_app
+```
+
+`adminSecret` (the RDS-managed master secret) is for the migration Lambda only.
+
+### Cost
+
+us-east-1 list prices (Pricing API, 2026-12): $0.12 per ACU-hour, $0.10 per GB-month of
+storage, $0.40 per secret.
+
+| Item                            | Idle month | Notes                                            |
+| ------------------------------- | ---------- | ------------------------------------------------ |
+| Aurora compute                  | $0         | Paused: no ACU charge                            |
+| Aurora storage (< 1 GB)         | ~$0.10     | Plus I/O requests while active (Aurora Standard) |
+| Backups (7 days)                | $0         | Free up to 100% of cluster storage               |
+| RDS-managed secret              | $0.40      |                                                  |
+| VPC, subnets, security groups   | $0         | No NAT, no endpoints in this stack               |
+| Flow logs (rejects only) and S3 | < $0.05    |                                                  |
+| **Total idle**                  | **~$0.55** |                                                  |
+
+Active time adds about $0.06–0.12 per hour at 0.5–1 ACU, and every wake keeps the writer up
+for at least the 10-minute pause timer. About an hour a day of activity is ~$2–4 a month.
+
+### Before the first deploy
+
+- **Paid plan required.** On the AWS Free plan, Aurora can be created only in _express
+  configuration_, which CDK 2.278 cannot place in this VPC, so CloudFormation will reject this
+  cluster until the account is on the Paid plan (see ADR-003's 2026-12-08 note).
+  `infra-deploy.yml` deploys every stack on push to `main`, so upgrade before this lands.
+- After the first deploy, create the `greenroom_app` database role (see
+  [`packages/db`](../packages/db/README.md#database-users-run-once-per-database-by-hand-as-the-master-user)).
+- Deletion protection and termination protection must both be turned off before the stack can
+  be destroyed; the cluster then leaves a final snapshot and the bucket stays.
 
 ## Scripts
 
@@ -131,7 +206,12 @@ policy must change with it.
 
 ## cdk-nag acknowledgments
 
-Three AwsSolutions-IAM5 (wildcard) findings are acknowledged, each by its exact finding ID so a
+`GreenroomData` acknowledges one finding, AwsSolutions-S1 (no server access logs on the
+artifacts bucket: a second bucket for a private, SSL-only bucket written by our own roles is
+not worth it), and the CloudFormation validator warning W3010 (hard-coded AZs, on purpose; see
+above).
+
+In `GreenroomCi`, three AwsSolutions-IAM5 (wildcard) findings are acknowledged, each by its exact finding ID so a
 new wildcard still fails synth (see `lib/ci-stack.ts`):
 
 | Role   | Resource                                                          | Why                                                                                          |

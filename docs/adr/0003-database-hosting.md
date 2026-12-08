@@ -86,3 +86,11 @@ a CDK change, not an application change.
 - **Database outside AWS** (for example Neon): scales to zero well, but breaks the
   "all on AWS" constraint, and its traffic would leave the VPC.
 - **DynamoDB:** cheapest at idle, but a poor fit for relational search, calendar queries and fuzzy deduplication.
+
+## Note (2026-12-08): Paid plan
+
+The AWS Free plan allows Aurora PostgreSQL only in _express configuration_, which starts on
+Aurora's internet access gateway and which CDK 2.278 cannot create inside a VPC. To deploy this
+decision as written (Serverless v2 in private isolated subnets), the account was upgraded to
+the Paid plan. RDS for PostgreSQL `db.t4g.micro` remains the fallback, with the switch
+criteria above.

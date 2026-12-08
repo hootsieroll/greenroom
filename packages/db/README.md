@@ -1,0 +1,58 @@
+# @greenroom/db
+
+The Greenroom database schema ([ADR-010](../../docs/adr/0010-data-model.md)): Prisma schema,
+SQL migrations, and the dedupe-key helpers the ingest worker uses. The API
+(`apps/api`) owns the database at run time ([ADR-001](../../docs/adr/0001-overall-architecture.md));
+this package is where its shape is defined, so the HTTP API, the ingest worker, the public
+MCP server and the migration Lambda all share one schema and one generated client.
+
+| Path                              | What                                                                   |
+| --------------------------------- | ---------------------------------------------------------------------- |
+| `prisma/schema.prisma`            | Models, enums, indexes                                                 |
+| `prisma/migrations/`              | SQL migrations, applied by `prisma migrate deploy`                     |
+| `prisma.config.ts`                | Prisma 7 CLI config (schema, migrations path, `DATABASE_URL`)          |
+| `src/normalize.ts`                | `normalizeTitle`, `normalizeName`, `localDate`, `candidateContentHash` |
+| `src/generated/prisma/`           | Prisma client from `pnpm codegen` (git-ignored)                        |
+| `test/contract-alignment.test.ts` | Migrations vs the contract JSON Schema (enums, nullability, lengths)   |
+| `test/migrations.test.ts`         | Migrations vs `schema.prisma`                                          |
+
+## Scripts
+
+| Script          | Does                                                               |
+| --------------- | ------------------------------------------------------------------ |
+| `codegen`       | `prisma generate`: the Prisma client into `src/generated/prisma`   |
+| `build`         | Compiles `src/` (helpers only) to `dist/`                          |
+| `test`          | vitest: helpers, migration drift, contract alignment (no database) |
+| `migration:sql` | Prints the whole schema as SQL (`migrate diff --from-empty`)       |
+
+## Changing the schema
+
+1. Edit `prisma/schema.prisma`.
+2. Write the migration. With a single migration (now), regenerate it:
+   `pnpm --filter @greenroom/db migration:sql > prisma/migrations/<dir>/migration.sql`.
+   Once the first migration has been applied anywhere, never edit it: add a new
+   `prisma/migrations/<yyyymmddhhmmss>_<name>/migration.sql` instead, generated with
+   `prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --script`
+   against a local Docker PostgreSQL as the shadow database, and update
+   `test/migrations.test.ts` to that check (it says how).
+3. `pnpm --filter @greenroom/db test`. The contract-alignment test fails if a contract field
+   has no column or mapping, or a column cannot hold every value the contract allows.
+
+## Database users (run once per database, by hand, as the master user)
+
+Migrations do not create roles: `rds_iam` exists only on RDS/Aurora, and the migration must
+also run on a local PostgreSQL. After the first deploy, connect as `greenroom_admin` (password
+in the RDS-managed secret, `AdminSecretArn` output of `GreenroomData`) and run:
+
+```sql
+CREATE ROLE greenroom_app LOGIN;
+GRANT rds_iam TO greenroom_app;
+GRANT CONNECT ON DATABASE greenroom TO greenroom_app;
+GRANT USAGE ON SCHEMA public TO greenroom_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO greenroom_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO greenroom_app;
+```
+
+The API Lambdas then connect as `greenroom_app` with an IAM auth token
+(`GreenroomDataStack.grantConnect`). Migrations run as the master user.

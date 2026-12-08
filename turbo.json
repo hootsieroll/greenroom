@@ -31,6 +31,10 @@
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/contracts/schema/**"],
       "outputs": ["src/greenroom_ingest/contracts/**"]
     },
+    "@greenroom/db#codegen": {
+      "inputs": ["prisma/schema.prisma", "prisma.config.ts", "package.json"],
+      "outputs": ["src/generated/**"]
+    },
     "@greenroom/ingest#test": {
       "dependsOn": ["@greenroom/ingest#codegen"]
     }

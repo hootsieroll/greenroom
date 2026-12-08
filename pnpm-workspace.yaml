@@ -10,6 +10,9 @@ packages:
 # esbuild (used by tsx and vitest) checks its platform binary on install.
 allowBuilds:
   esbuild: true
+  # Prisma downloads its schema engine (used by `prisma migrate`) on install.
+  "@prisma/engines": true
+  prisma: true
 
 # One version of each shared tool across the workspace (ADR-002). Packages
 # reference these with `"<name>": "catalog:"`; bump them here, in one place.
