@@ -135,7 +135,7 @@ def test_reads_age_and_status() -> None:
 
 def test_a_card_stops_before_the_next_event() -> None:
     html = card("Radish", "Feb 6") + card("Airshow", "Feb 9")
-    [found] = event_cards(soup_of(f"<div>{html}</div>"), "radish")  # exactly one, or it raises
+    [found] = event_cards(soup_of(f"<div>{html}</div>"), "radish", {"radish"})  # raises unless one
     assert "Feb 6" in found.get_text()
     assert "Feb 9" not in found.get_text()
 
@@ -144,6 +144,22 @@ def test_a_neighbours_date_is_corrected_from_the_card() -> None:
     html = card("Radish", "Feb 6") + card("Airshow", "Feb 9")
     [event] = read(html, ShownEvent(title="Airshow", date_text="Feb 6"))
     assert event.starts_at.date() == date(2027, 2, 9)
+
+
+def test_cards_are_found_without_heading_tags_and_keep_prices_apart() -> None:
+    def plain(title: str, day: str, note: str) -> str:
+        return f"<div><p>{day}</p><a><div>{title}</div><div>{note}</div></a></div>"
+
+    html = plain("Old-Time Jam", "Dec 9", "Free parking") + plain(
+        "Utility Players", "Dec 12", "$10"
+    )
+    jam, players = read(
+        html,
+        ShownEvent(title="Old-Time Jam", date_text="Dec 9", price_text="$10"),  # its neighbour's
+        ShownEvent(title="Utility Players", date_text="Dec 12", price_text="$10"),
+    )
+    assert jam.price_min is None
+    assert (players.price_min, players.price_max) == (10, None)  # one price is not a range
 
 
 def test_an_on_sale_date_never_replaces_the_show_date() -> None:

@@ -239,18 +239,40 @@ def _words(text: str) -> str:
     return " ".join(text.lower().split())
 
 
-def event_cards(piece: BeautifulSoup, title: str) -> list[Tag]:
+def _holds(container: Tag, element: Tag) -> bool:
+    """Whether ``element`` is somewhere inside ``container``.
+
+    ``is`` asks "the same object?" (≈ ===). ``container in element.parents`` would use ``==``,
+    and BeautifulSoup calls two tags equal when their HTML is, as on two nights of one show.
+    """
+    return any(parent is container for parent in element.parents)
+
+
+def title_elements(piece: BeautifulSoup, titles: set[str]) -> list[Tag]:
+    """Where the page shows an event title: every heading, or failing that the innermost
+    elements whose whole text is one of ``titles`` (some sites use plain <div>s)."""
+    headings = piece.find_all(_HEADINGS)
+    if any(_words(h.get_text(" ")) in titles for h in headings):
+        return headings
+    exact = [tag for tag in piece.find_all(True) if _words(tag.get_text(" ")) in titles]
+    return [tag for tag in exact if not any(_holds(tag, other) for other in exact)]
+
+
+def event_cards(piece: BeautifulSoup, title: str, titles: set[str]) -> list[Tag]:
     """The part of the page that belongs to each event with this title.
 
-    Starts at the title's heading and climbs while the parent still holds only that one
-    heading; one step further would take in the next event too.
+    Starts at the title and climbs while the parent still holds only that one title; one step
+    further would take in the next event too. ``titles`` is every title read from this piece.
     """
+    elements = title_elements(piece, titles)
     cards: list[Tag] = []
-    for heading in piece.find_all(_HEADINGS):
-        if _words(heading.get_text(" ")) != _words(title):
+    for element in elements:
+        if _words(element.get_text(" ")) != _words(title):
             continue
-        card = heading
-        while card.parent is not None and len(card.parent.find_all(heading.name)) == 1:
+        # An h4 subtitle under an h2 title is the same event, so compare like with like.
+        rivals = [e for e in elements if e is not element and e.name == element.name]
+        card = element
+        while card.parent is not None and not any(_holds(card.parent, r) for r in rivals):
             card = card.parent
         cards.append(card)
     return cards
@@ -283,10 +305,9 @@ def to_parsed_events(
     piece = soup_of(source_html)
     links = {str(a["href"]) for a in piece.find_all("a", href=True)}
     ranges = shown_time_ranges(piece.get_text(" "))
-    page_words = " ".join(piece.get_text(" ").lower().split())
+    page_words = _words(piece.get_text(" "))
 
-    def on_page(text: str | None) -> bool:
-        return bool(text) and " ".join(str(text).lower().split()) in page_words
+    titles = {_words(item.title) for item in shown}
 
     def real_link(url: str | None) -> str | None:
         return url if url in links else None
@@ -297,28 +318,35 @@ def to_parsed_events(
         when = parse_shown_date(item.date_text, today)
         if (
             not title
-            or not on_page(title)
+            or _words(title) not in page_words
             or when is None
             or item.kind in ("sports", "competition")
         ):
             continue
         day, year_shown = when
-        # Small models can pair a title with its neighbour's date or link. The event's own
-        # card settles both. A title shown on several dates has several cards: use the one
+        # Small models can pair a title with its neighbour's date, link or price. The event's own
+        # card settles it. A title shown on several dates has several cards: use the one
         # with the model's date, and correct the date only when there is no doubt.
-        cards = [(card, card_dates(card, today)) for card in event_cards(piece, title)]
+        cards = [(card, card_dates(card, today)) for card in event_cards(piece, title, titles)]
         card = next((c for c, days in cards if day in days), None)
         if card is None and len(cards) == 1 and len(cards[0][1]) == 1 and not year_shown:
             card, day = cards[0][0], next(iter(cards[0][1]))
         if item.kind == "other" and card is not None and _CONTEST.search(card.get_text(" ")):
             continue
         ticket_url = ticket_link(card) if card is not None else None
-        start = parse_shown_time(item.show_time) if on_page(item.show_time) else None
-        doors = parse_shown_time(item.doors_time) if on_page(item.doors_time) else None
+        own_words = _words(card.get_text(" ")) if card is not None else page_words
+
+        # Default arguments are set when the function is defined, which pins this event's
+        # words; without that, a function made in a loop sees the loop's latest value.
+        def if_shown(text: str | None, own_words: str = own_words) -> str | None:
+            return text if text and _words(text) in own_words else None
+
+        start = parse_shown_time(if_shown(item.show_time))
+        doors = parse_shown_time(if_shown(item.doors_time))
         if doors and start and (doors, start) in ranges:
             # "7 pm - 9:30 pm" is when the show starts and ends, not doors and show.
             start, doors = doors, None
-        price_text = item.price_text if on_page(item.price_text) else None
+        price_text = if_shown(item.price_text)
         prices = [float(p) for p in _MONEY.findall(price_text or "")]
         event_url = real_link(item.event_url)
         events.append(
@@ -329,14 +357,14 @@ def to_parsed_events(
                 starts_at=datetime.combine(day, start or PLACEHOLDER_START, tzinfo=tz),
                 read_from=page_url,
                 doors_at=datetime.combine(day, doors, tzinfo=tz) if doors else None,
-                performers=[performer_name(p) for p in item.performers if on_page(p)],
+                performers=[performer_name(p) for p in item.performers if if_shown(p)],
                 ticket_url=ticket_url or real_link(item.ticket_url),
                 price_min=min(prices, default=None),
-                price_max=max(prices, default=None),
+                price_max=max(prices) if len(set(prices)) > 1 else None,
                 is_free="free" in (price_text or "").lower() and not prices,
                 price_notes=price_text,
-                age=parse_age(item.age_text if on_page(item.age_text) else None),
-                status=parse_status(item.status_text if on_page(item.status_text) else None),
+                age=parse_age(if_shown(item.age_text)),
+                status=parse_status(if_shown(item.status_text)),
                 confidence=FIXED_CONFIDENCE,
                 uncertain_fields=[] if start and year_shown else ["startsAt"],
             )
