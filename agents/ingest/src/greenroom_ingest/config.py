@@ -48,6 +48,9 @@ class Settings:
     # Bucket for raw source snapshots (the `snapshots/` prefix). None means "no S3": dry runs
     # and tests write snapshots to a local folder instead.
     artifacts_bucket: str | None = None
+    # MCP endpoint of the real tools (AgentCore Gateway). None means the in-process fake
+    # server, which stores nothing. Dry runs always use the fake.
+    gateway_url: str | None = None
     timezone: str = "America/New_York"
     user_agent: str = DEFAULT_USER_AGENT
 
@@ -92,6 +95,7 @@ def settings_from_env(**overrides: object) -> Settings:
         extractor=cast(ExtractorName, extractor),
         ollama_url=os.environ.get("GREENROOM_OLLAMA_URL") or DEFAULT_OLLAMA_URL,
         schematron_model=os.environ.get("GREENROOM_SCHEMATRON_MODEL") or DEFAULT_SCHEMATRON_MODEL,
+        gateway_url=os.environ.get("GREENROOM_GATEWAY_URL") or None,
         artifacts_bucket=os.environ.get("GREENROOM_ARTIFACTS_BUCKET") or None,
     )
     changes = {key: value for key, value in overrides.items() if value is not None}

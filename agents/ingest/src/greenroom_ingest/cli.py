@@ -1,18 +1,23 @@
-"""Command line: run one ingest pass on this machine against the fake MCP server.
+"""Command line: run one ingest pass on this machine.
 
     uv run greenroom-ingest --dry-run                 # all seeded venues, no AWS writes
     uv run greenroom-ingest --dry-run --only grey-eagle --show-candidates
     uv run greenroom-ingest --dry-run --extractor schematron   # read pages with local Ollama
     uv run greenroom-ingest --no-model --out run.json  # skip model extraction, save the report
 
-The fake server (fake_mcp.py) serves the seeded sources and collects the submitted
-candidates, so the whole agent runs without AgentCore Gateway or the API.
+With no Gateway URL, or with --dry-run, it talks to the fake server (fake_mcp.py), which
+serves the seeded sources and only collects the candidates. With GREENROOM_GATEWAY_URL (or
+--gateway-url) it calls the real tools, and candidates reach the database.
+
+Exits 1 when something went wrong that a person or a retry should deal with.
 """
 
 import argparse
 import asyncio
 import json
 import sys
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +29,7 @@ from greenroom_ingest.config import EXTRACTOR_NAMES, Settings, settings_from_env
 from greenroom_ingest.extract import Extractor, StrandsExtractor
 from greenroom_ingest.fake_mcp import FakeGreenroom, build_fake_server
 from greenroom_ingest.fetch import PoliteFetcher
+from greenroom_ingest.gateway import GatewayConfigError, gateway_client
 from greenroom_ingest.orchestrator import ORCHESTRATOR_PROMPT, Orchestrator, RunReport
 from greenroom_ingest.schematron import SchematronExtractor
 from greenroom_ingest.seed import seed_sources
@@ -56,6 +62,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("--only", action="append", default=[], help="source id or URL substring")
     parser.add_argument("--max-detail-pages", type=int, help="event pages to read per source")
+    parser.add_argument("--gateway-url", help="call the real tools at this AgentCore Gateway")
     parser.add_argument("--profile", help="AWS profile for Bedrock and S3 (default: env)")
     parser.add_argument("--out", type=Path, help="write the run report and candidates as JSON")
     parser.add_argument("--show-candidates", action="store_true", help="print each candidate")
@@ -80,11 +87,26 @@ def make_extractor(settings: Settings, session: boto3.Session) -> Extractor | No
     return StrandsExtractor(settings, session)
 
 
-async def run(args: argparse.Namespace) -> tuple[RunReport, FakeGreenroom]:
+@asynccontextmanager
+async def connect_tools(settings: Settings, session: boto3.Session) -> AsyncGenerator[Client]:
+    """An MCP session with the real tools, or with the fake server over the seeded sources."""
+    if settings.gateway_url is None or settings.dry_run:
+        async with Client(build_fake_server(FakeGreenroom(sources=seed_sources()))) as client:
+            yield client
+        return
+    if not settings.artifacts_bucket:
+        # Each stored event points at its snapshot, so a real pass must save them for real.
+        raise GatewayConfigError("a real pass needs GREENROOM_ARTIFACTS_BUCKET for snapshots")
+    async with gateway_client(settings.gateway_url, session, settings.region) as client:
+        yield client
+
+
+async def run(args: argparse.Namespace) -> RunReport:
     settings = settings_from_env(
         dry_run=args.dry_run,
         use_model=not args.no_model,
         extractor=args.extractor,
+        gateway_url=args.gateway_url,
         force=args.force,
         max_detail_pages=args.max_detail_pages,
     )
@@ -95,13 +117,12 @@ async def run(args: argparse.Namespace) -> tuple[RunReport, FakeGreenroom]:
     if not settings.dry_run and not settings.artifacts_bucket:
         print("note: GREENROOM_ARTIFACTS_BUCKET is not set; snapshots stay local", file=sys.stderr)
 
-    state = FakeGreenroom(sources=seed_sources())
     fetcher = PoliteFetcher(settings, cache_dir=LOCAL_DIR / "http-cache")
     try:
         # `async with` enters an async context manager: the MCP session opens here and is
         # closed when the block ends, even on errors (≈ `await using` in TS).
-        async with Client(build_fake_server(state)) as client:
-            tools = McpIngestTools(client)
+        async with connect_tools(settings, session) as client:
+            tools = McpIngestTools(client, get_sources_delays=(5.0, 20.0))
             specialist = VenueSiteSpecialist(
                 settings=settings,
                 tools=tools,
@@ -140,7 +161,7 @@ async def run(args: argparse.Namespace) -> tuple[RunReport, FakeGreenroom]:
             report = await orchestrator.run_pass(only=selected)
     finally:
         await fetcher.aclose()
-    return report, state
+    return report
 
 
 def print_report(report: RunReport, show_candidates: bool) -> None:
@@ -159,18 +180,40 @@ def print_report(report: RunReport, show_candidates: bool) -> None:
     print(f"total submitted: {report.submitted}")
 
 
+def problems(report: RunReport) -> list[str]:
+    """What went wrong in a pass, one line each. Empty for a healthy one.
+
+    A site that needs a browser or says no in robots.txt is a known gap, not a problem: it
+    would be reported every day and teach everyone to ignore the report.
+    """
+    if not report.results:
+        return ["no sources to check"]
+    found: list[str] = []
+    for r in report.results:
+        model_down = any(note.startswith("model unavailable") for note in r.notes)
+        unrecorded = any(note.startswith("record_source_fetch failed") for note in r.notes)
+        if r.status == "failed" or model_down or unrecorded:
+            found.append(f"{r.name}: {'; '.join(r.notes)[:300] or r.status}")
+    return found
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
-    report, state = asyncio.run(run(args))  # asyncio.run starts the event loop for main()
+    report = asyncio.run(run(args))  # asyncio.run starts the event loop for main()
     print_report(report, args.show_candidates)
     if args.out:
         data = report.as_dict()
+        data["problems"] = problems(report)
         data["candidates"] = [
-            c.model_dump(mode="json", exclude_none=True) for c in state.candidates
+            c.model_dump(mode="json", exclude_none=True)
+            for r in report.results
+            for c in r.candidates
         ]
         args.out.write_text(json.dumps(data, indent=2), encoding="utf-8")
         print(f"wrote {args.out}")
-    return 0
+    for problem in problems(report):
+        print(f"problem: {problem}", file=sys.stderr)
+    return 1 if problems(report) else 0
 
 
 if __name__ == "__main__":

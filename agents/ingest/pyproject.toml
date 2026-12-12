@@ -16,6 +16,7 @@ dependencies = [
     "boto3>=1.44.20",
     "botocore[crt]>=1.44.20",
     "httpx>=0.29.0",
+    "httpx2>=2.18.1",
     "icalendar>=7.3.2",
     "mcp>=2.3.0",
     "pydantic>=2.14",

@@ -9,6 +9,7 @@ implements it over any MCP connection: the in-process fake server for local runs
 against the generated tool models before sending, and outputs after receiving.
 """
 
+import asyncio
 import json
 from typing import Any, Protocol, TypeVar
 
@@ -51,8 +52,10 @@ OutputT = TypeVar("OutputT", bound=BaseModel)
 class McpIngestTools:
     """IngestTools over an open ``mcp.Client`` session."""
 
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: Client, get_sources_delays: tuple[float, ...] = ()) -> None:
+        """``get_sources_delays``: seconds to wait before each retry of ``get_sources``."""
         self._client = client
+        self._get_sources_delays = get_sources_delays
         self._names: dict[str, str] | None = None  # contract name -> name on this server
 
     async def _server_name(self, name: str) -> str:
@@ -70,6 +73,13 @@ class McpIngestTools:
         return self._names.get(name, name)
 
     async def get_sources(self, request: GetSourcesInput) -> GetSourcesOutput:
+        # The first call of a pass, so it's the one that finds the database asleep. It only
+        # reads, so asking again is safe.
+        for delay in self._get_sources_delays:
+            try:
+                return await self._call("get_sources", request, GetSourcesOutput)
+            except ToolCallError:
+                await asyncio.sleep(delay)
         return await self._call("get_sources", request, GetSourcesOutput)
 
     async def lookup_events(self, request: LookupEventsInput) -> LookupEventsOutput:
