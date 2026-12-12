@@ -35,7 +35,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from evals.harness import CaseRun, load_cases, run_case
-from greenroom_ingest.config import Settings
+from greenroom_ingest.config import EXTRACTOR_NAMES, Settings
 from greenroom_ingest.contracts import EventCandidate
 
 SCORED_FIELDS = [
@@ -236,7 +236,7 @@ def print_scores(scores: list[CaseScore]) -> None:
 
 
 async def main_async(args: argparse.Namespace) -> list[CaseScore]:
-    settings = replace(Settings(), use_model=args.with_model, force=True)
+    settings = replace(Settings(), use_model=args.with_model, extractor=args.extractor, force=True)
     scores: list[CaseScore] = []
     for case in load_cases(args.case or None):
         if case.needs_model and not args.with_model:
@@ -259,17 +259,14 @@ async def main_async(args: argparse.Namespace) -> list[CaseScore]:
             )
             continue
         extractor = None
-        if args.with_model and args.extractor == "schematron":
-            from greenroom_ingest.schematron import SchematronExtractor
-
-            extractor = SchematronExtractor()
-        elif args.with_model:
+        if args.with_model:
+            # Imported here so the free, offline run never loads boto3.
             import boto3
 
-            from greenroom_ingest.extract import StrandsExtractor
+            from greenroom_ingest.cli import make_extractor
 
             session = boto3.Session(profile_name=args.profile, region_name=settings.region)
-            extractor = StrandsExtractor(settings, session)
+            extractor = make_extractor(settings, session)
         run_settings = replace(settings, max_detail_pages=case.max_detail_pages)
         run = await run_case(case, extractor, run_settings)
         scores.append(score_case(run))
@@ -281,7 +278,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--with-model", action="store_true", help="run the model cases too")
     parser.add_argument(
         "--extractor",
-        choices=["bedrock", "schematron"],
+        choices=EXTRACTOR_NAMES,
         default="bedrock",
         help="which model reads pages: Claude on Bedrock, or local Schematron in Ollama",
     )

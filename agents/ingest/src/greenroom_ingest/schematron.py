@@ -23,6 +23,7 @@ import httpx
 from bs4 import BeautifulSoup, Comment, Tag
 from pydantic import BaseModel, Field, ValidationError
 
+from greenroom_ingest.config import DEFAULT_OLLAMA_URL, DEFAULT_SCHEMATRON_MODEL
 from greenroom_ingest.extract import (
     PLACEHOLDER_START,
     ExtractionResult,
@@ -30,8 +31,6 @@ from greenroom_ingest.extract import (
 )
 from greenroom_ingest.structured import ParsedEvent, soup_of
 
-DEFAULT_OLLAMA_URL = "http://localhost:11434"
-DEFAULT_SCHEMATRON_MODEL = "hf.co/mradermacher/Schematron-3B-GGUF:Q8_0"
 # Schematron reports no usable confidence of its own, so every read gets the same cautious one.
 FIXED_CONFIDENCE = 0.6
 

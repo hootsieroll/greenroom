@@ -2,6 +2,7 @@
 
     uv run greenroom-ingest --dry-run                 # all seeded venues, no AWS writes
     uv run greenroom-ingest --dry-run --only grey-eagle --show-candidates
+    uv run greenroom-ingest --dry-run --extractor schematron   # read pages with local Ollama
     uv run greenroom-ingest --no-model --out run.json  # skip model extraction, save the report
 
 The fake server (fake_mcp.py) serves the seeded sources and collects the submitted
@@ -19,11 +20,12 @@ import boto3
 from mcp import Client
 
 from greenroom_ingest.browser import NoBrowser
-from greenroom_ingest.config import Settings, settings_from_env
-from greenroom_ingest.extract import StrandsExtractor
+from greenroom_ingest.config import EXTRACTOR_NAMES, Settings, settings_from_env
+from greenroom_ingest.extract import Extractor, StrandsExtractor
 from greenroom_ingest.fake_mcp import FakeGreenroom, build_fake_server
 from greenroom_ingest.fetch import PoliteFetcher
 from greenroom_ingest.orchestrator import ORCHESTRATOR_PROMPT, Orchestrator, RunReport
+from greenroom_ingest.schematron import SchematronExtractor
 from greenroom_ingest.seed import seed_sources
 from greenroom_ingest.snapshots import LocalSnapshotStore, S3SnapshotStore, SnapshotStore
 from greenroom_ingest.tools_client import McpIngestTools
@@ -42,6 +44,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--dry-run", action="store_true", help="no AWS writes (snapshots stay local)"
     )
     parser.add_argument("--no-model", action="store_true", help="never call the model")
+    parser.add_argument(
+        "--extractor",
+        choices=EXTRACTOR_NAMES,
+        help="what reads pages with no structured data: Claude on Bedrock (default), or "
+        "Schematron in Ollama on this machine",
+    )
     parser.add_argument("--force", action="store_true", help="process sources even if unchanged")
     parser.add_argument(
         "--routing", choices=["table", "agent"], default="table", help="how sources are routed"
@@ -63,10 +71,20 @@ def make_snapshot_store(settings: Settings, session: boto3.Session) -> SnapshotS
     return S3SnapshotStore(settings.artifacts_bucket, s3)
 
 
+def make_extractor(settings: Settings, session: boto3.Session) -> Extractor | None:
+    """The page reader the settings ask for, or None when models are turned off."""
+    if not settings.use_model:
+        return None
+    if settings.extractor == "schematron":
+        return SchematronExtractor(model=settings.schematron_model, base_url=settings.ollama_url)
+    return StrandsExtractor(settings, session)
+
+
 async def run(args: argparse.Namespace) -> tuple[RunReport, FakeGreenroom]:
     settings = settings_from_env(
         dry_run=args.dry_run,
         use_model=not args.no_model,
+        extractor=args.extractor,
         force=args.force,
         max_detail_pages=args.max_detail_pages,
     )
@@ -90,7 +108,7 @@ async def run(args: argparse.Namespace) -> tuple[RunReport, FakeGreenroom]:
                 fetcher=fetcher,
                 snapshots=make_snapshot_store(settings, session),
                 renderer=NoBrowser(),
-                extractor=StrandsExtractor(settings, session) if settings.use_model else None,
+                extractor=make_extractor(settings, session),
             )
 
             def agent_factory(agent_tools: list[Any]) -> Any:
