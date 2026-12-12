@@ -139,10 +139,12 @@ class CaseScore:
 
 def score_case(run: CaseRun, model_only: bool = False) -> CaseScore:
     case, result = run.case, run.result
+    # A page that only a browser can read has no method, with or without structured data.
+    expect_method = "model" if model_only and case.expect_method != "none" else case.expect_method
     score = CaseScore(
         name=case.name,
         status_ok=result.status == case.expect_status,
-        method_ok=result.method == ("model" if model_only else case.expect_method),
+        method_ok=result.method == expect_method,
         status=result.status,
         method=result.method,
         events=Counts(),

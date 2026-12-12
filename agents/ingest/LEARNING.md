@@ -382,6 +382,26 @@ Built-in ones help too: `tmp_path` is a fresh temporary folder per test (`test_f
 uses it for the disk cache). `conftest.py` is where shared fixtures live; pytest loads it
 automatically (≈ a vitest `setupFiles` entry, but scoped to its folder).
 
+`autouse=True` runs a fixture for every test in the file without naming it (≈ `beforeEach`).
+pytest's built-in `monkeypatch` changes an environment variable or attribute and puts it back
+afterwards (≈ `vi.stubEnv` / `vi.spyOn`). `test_settings.py` uses both.
+
+`@pytest.mark.parametrize(("text", "expected"), [(..., ...), ...])` runs one test once per
+tuple (≈ `it.each`). `test_schematron.py` uses it for dates and times, where each odd format
+found on a real page becomes one more line.
+
+## 22. Regular expressions and literal types
+
+- `re.compile(r"\b(\d{1,2})")` ≈ `/\b(\d{1,2})/`. The `r` prefix means a raw string: backslashes
+  stay as they are. Flags are arguments: `re.I` ≈ `/i`.
+- `pattern.search(text)` ≈ `text.match(/.../)`: a match object or `None`. `m[0]` is the whole
+  match, `m[1]` the first group. `pattern.finditer(text)` ≈ `text.matchAll(/.../g)`.
+- `if found := pattern.search(text):` assigns and tests in one step (the "walrus" operator).
+- `Literal["bedrock", "schematron"]` ≈ the union type `"bedrock" | "schematron"`. Unlike in
+  TypeScript it still exists at run time: `get_args(ExtractorName)` gives the tuple of names,
+  so `config.py` writes the list once and uses it for the type, the check and the CLI flag.
+- `cast(ExtractorName, value)` ≈ `value as ExtractorName`: it checks nothing, so check first.
+
 ## Try this
 
 1. `uv run python` then:
@@ -400,5 +420,9 @@ automatically (≈ a vitest `setupFiles` entry, but scoped to its folder).
    and the site's `Crawl-delay`.
 7. In `uv run python`, try `import asyncio` then `async def f(): print("ran")` and call
    `f()` without awaiting it. Nothing prints. Now try `asyncio.run(f())`.
-8. Add a field to `ParsedEvent` with a list default written as `= []` and run pyright and
+8. In `uv run python`: `from datetime import date`, then
+   `from greenroom_ingest.schematron import parse_shown_date`, then
+   `parse_shown_date("Jan 3", date(2026, 12, 12))`. Why is the year 2027? Find a date format it
+   can't read and add it to the `parametrize` list in `test_schematron.py`.
+9. Add a field to `ParsedEvent` with a list default written as `= []` and run pyright and
    ruff. Read what they say, then revert.

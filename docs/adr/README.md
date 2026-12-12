@@ -16,3 +16,4 @@ new ADR (or a dated amendment) that points back to the old one.
 | 008 | Agent framework, orchestration and per-agent models | Not yet written |
 | 009 | Public API and MCP access | Not yet written |
 | [010](0010-data-model.md) | Data model and dedupe keys | Proposed |
+| [011](0011-swappable-extractors.md) | Swappable extractors, with a local model as fallback | Proposed |

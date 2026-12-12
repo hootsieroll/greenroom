@@ -57,6 +57,7 @@ the same fixtures the TypeScript side uses. It skips until the models and fixtur
 uv run greenroom-ingest --dry-run --no-model          # all seeded venues; no AWS at all
 uv run greenroom-ingest --dry-run --only jack-of-the-wood --show-candidates
 uv run greenroom-ingest --dry-run --profile greenroom  # dry run, but may call Bedrock
+uv run greenroom-ingest --dry-run --extractor schematron  # local model in Ollama, no Bedrock
 uv run greenroom-ingest --profile greenroom            # snapshots go to S3 (see below)
 ```
 
@@ -69,7 +70,8 @@ contract's tool schemas, as the real tools do.
 | Flag | Effect |
 | --- | --- |
 | `--dry-run` | no AWS writes: snapshots go to `.local/snapshots/` (git-ignored) |
-| `--no-model` | never call Bedrock; sources that need it end as `needs_model` |
+| `--extractor NAME` | what reads pages with no structured data: `bedrock` (default) or `schematron` |
+| `--no-model` | never call a model; sources that need it end as `needs_model` |
 | `--force` | process sources even if the listing page is unchanged since last time |
 | `--only X` | only sources whose id or URL contains `X` (repeatable) |
 | `--routing agent` | let the orchestrator model route sources (default: a routing table) |
@@ -78,7 +80,8 @@ contract's tool schemas, as the real tools do.
 
 Without `--dry-run`, snapshots go to the artifacts bucket named in
 `GREENROOM_ARTIFACTS_BUCKET` (its lifecycle rule expires `snapshots/` after a year).
-Other settings: `GREENROOM_MODEL_ID`, `AWS_REGION`. The HTTP cache lives in
+Other settings: `GREENROOM_MODEL_ID`, `AWS_REGION`, and for the local model
+`GREENROOM_EXTRACTOR`, `GREENROOM_OLLAMA_URL` and `GREENROOM_SCHEMATRON_MODEL`. The HTTP cache lives in
 `.local/http-cache/`.
 
 ## How a pass works
@@ -131,6 +134,27 @@ well under $1/month in model calls.
 case details have not been submitted", so model sources end as `needs_model`. Enable it in
 the Bedrock console (Model access → Anthropic → submit the use-case form).
 
+### The local alternative: Schematron
+
+`--extractor schematron` reads pages with
+[Schematron-3B](https://huggingface.co/inference-net/Schematron-3B), a small open HTML-to-JSON
+model running in [Ollama](https://ollama.com) on this machine: no AWS, no cost per call. See
+[ADR-011](../../docs/adr/0011-swappable-extractors.md) (proposed). One-time setup, a 3.4 GB
+download:
+
+```bash
+ollama pull hf.co/mradermacher/Schematron-3B-GGUF:Q8_0
+```
+
+The model only copies text as shown. [schematron.py](src/greenroom_ingest/schematron.py) does
+the rest: it cleans the HTML, cuts it into pieces of about 6,000 characters between elements,
+works out years and 24-hour times, and checks every fact against the event's own card on the
+page. A date, price, name or link found only in a neighbour's card is dropped or corrected.
+
+It takes about 40 seconds per piece on an M4 Mac mini with 16 GB: 4 minutes each for Harrah's
+and Asheville Music Hall. Ollama handles one piece at a time, so venues queue. `--routing agent`
+still needs Bedrock.
+
 ### Seeded venues today
 
 | Venue | Method | Notes |
@@ -152,6 +176,14 @@ uv run python -m evals.run                  # or: pnpm eval. Offline, free, ~2 s
 uv run python -m evals.run --with-model --profile greenroom   # adds the model cases
 ```
 
+```bash
+uv run python -m evals.run --with-model --extractor schematron    # ~8 min, no AWS
+uv run python -m evals.run --with-model --extractor schematron --model-only  # ~25 min
+```
+
+`--model-only` hides the structured data, so the model has to read all five listings with
+shows on them. That is how to see whether a rule works beyond the page it was written for.
+
 `evals/fixtures/<case>/` holds pages saved from six seeded venues (slimmed to text, links
 and JSON-LD), the pass's date, and a hand-checked `expected.json`. The specialist runs on
 them through the fake MCP server, so the score is for exactly what a real pass submits.
@@ -172,6 +204,19 @@ only appears as a button. The two model cases (Harrah's, Asheville Music Hall) a
 only with `--with-model`; without it they're checked to stop at `needs_model`. To add a
 case: `uv run python -m evals.save_fixture <case> --source-url <url>` (fetches politely,
 once), then write `expected.json` by reading the saved pages.
+
+Schematron scores with `--model-only` (events are 100% / 100% on all five):
+
+| Listing | Fields precision | Fields recall | |
+| --- | --- | --- | --- |
+| Harrah's | 99.0% | 95.1% | needs a model |
+| Asheville Music Hall | 97.5% | 98.0% | needs a model |
+| The Grey Eagle | 100% | 88.1% | first 5 events checked; 4 of 5 misses aren't shown on the listing |
+| Jack of the Wood | 100% | 95.5% | first 5 events checked |
+| Asheville Yards | 83.3% | 83.3% | 1 event; the "mistake" is a support act missing from `expected.json` |
+
+What's left is nearly all performers: acts the model didn't list, and names only a person could
+split ("Bird and Byron" is one band, "Chicago Farmer and Ed Jurdi" is two acts).
 
 ## Contract notes (for packages/contracts)
 
@@ -213,7 +258,8 @@ What AgentCore Runtime deployment will need:
   - `venue_site.py`: the venue-site specialist (fetch → snapshot → extract → submit)
   - `fetch.py`, `browser.py`: polite HTTP, and the browser interface (stubbed)
   - `structured.py`: JSON-LD, iCal and page-text helpers
-  - `extract.py`: model extraction (Strands + Bedrock)
+  - `extract.py`: model extraction (Strands + Bedrock), and the `Extractor` interface
+  - `schematron.py`: the same job with a local model in Ollama
   - `candidates.py`: ParsedEvent → validated EventCandidate, batching
   - `snapshots.py`: S3 / local snapshot stores
   - `tools_client.py`, `fake_mcp.py`: the MCP tools, and an in-process fake server
