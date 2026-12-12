@@ -86,6 +86,7 @@ class SourceResult:
     rejected: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+    model_id: str | None = None  # the model that read the page, if one did
     notes: list[str] = field(default_factory=lambda: list[str]())
     # For record_source_fetch: when the listing was fetched, its hash, and its snapshot.
     fetched_at: datetime | None = None
@@ -209,7 +210,7 @@ class VenueSiteSpecialist:
             venue_id=source.venue_id,
             venue_name=site_name(soup) or source.name,
             timezone=self._settings.timezone,
-            model_id=self._settings.model_id,
+            model_id=result.model_id or self._settings.model_id,
         )
         built = build_candidates(events, ctx, fetched_at, saved_as, self._today_start())
         result.candidates = built.candidates
@@ -313,13 +314,14 @@ class VenueSiteSpecialist:
         text = page_text_with_links(soup, listing.url)
         try:
             extraction = await self._extractor.extract(
-                text, listing.url, self._today_start().date(), self._tz
+                text, listing.url, self._today_start().date(), self._tz, html=listing.text
             )
         except ModelUnavailable as error:
             result.status = "needs_model"
             result.notes.append(f"model unavailable: {error}")
             return None
         result.method = "model"
+        result.model_id = extraction.model_id
         result.input_tokens += extraction.input_tokens
         result.output_tokens += extraction.output_tokens
         return extraction.events

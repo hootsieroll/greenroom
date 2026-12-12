@@ -91,7 +91,7 @@ class FakeExtractor:
         self.pages: list[str] = []
 
     async def extract(
-        self, page: str, page_url: str, today: date, tz: ZoneInfo
+        self, page: str, page_url: str, today: date, tz: ZoneInfo, html: str
     ) -> ExtractionResult:
         self.pages.append(page)
         return ExtractionResult(
@@ -220,7 +220,7 @@ async def test_model_extraction_only_when_there_is_no_structured_data() -> None:
     assert candidate.starts_at.isoformat() == "2026-12-12T20:00:00-05:00"
     assert candidate.ticket_url is None
     assert candidate.confidence <= 0.85
-    assert candidate.extracted_by.model == SETTINGS.model_id
+    assert candidate.extracted_by.model == "fake-model"  # the model that really read it
 
 
 async def test_content_signal_ai_input_no_keeps_the_page_from_the_model() -> None:

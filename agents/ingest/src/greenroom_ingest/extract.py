@@ -74,8 +74,10 @@ class ExtractionResult:
 
 
 class Extractor(Protocol):
+    """Reads events from one page. ``page`` is its visible text, ``html`` the raw HTML."""
+
     async def extract(
-        self, page: str, page_url: str, today: date, tz: ZoneInfo
+        self, page: str, page_url: str, today: date, tz: ZoneInfo, html: str
     ) -> ExtractionResult: ...
 
 
@@ -155,7 +157,7 @@ class StrandsExtractor:
         self._session = boto_session
 
     async def extract(
-        self, page: str, page_url: str, today: date, tz: ZoneInfo
+        self, page: str, page_url: str, today: date, tz: ZoneInfo, html: str
     ) -> ExtractionResult:
         # Imported here, not at the top, so tests and dry runs without a model never load
         # boto3/Bedrock code paths.

@@ -2,6 +2,7 @@
 
     uv run python -m evals.run                 # structured-data cases only: free, no AWS
     uv run python -m evals.run --with-model    # also the model case (calls Bedrock, ~$0.001)
+    uv run python -m evals.run --with-model --extractor schematron  # local model, no AWS
     uv run python -m evals.run --json out.json # machine-readable scores too
 
 How scoring works
@@ -258,7 +259,11 @@ async def main_async(args: argparse.Namespace) -> list[CaseScore]:
             )
             continue
         extractor = None
-        if args.with_model:
+        if args.with_model and args.extractor == "schematron":
+            from greenroom_ingest.schematron import SchematronExtractor
+
+            extractor = SchematronExtractor()
+        elif args.with_model:
             import boto3
 
             from greenroom_ingest.extract import StrandsExtractor
@@ -273,7 +278,13 @@ async def main_async(args: argparse.Namespace) -> list[CaseScore]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Score the ingest agent on saved pages.")
-    parser.add_argument("--with-model", action="store_true", help="run model cases (Bedrock)")
+    parser.add_argument("--with-model", action="store_true", help="run the model cases too")
+    parser.add_argument(
+        "--extractor",
+        choices=["bedrock", "schematron"],
+        default="bedrock",
+        help="which model reads pages: Claude on Bedrock, or local Schematron in Ollama",
+    )
     parser.add_argument("--profile", default=None, help="AWS profile for Bedrock")
     parser.add_argument("--case", action="append", default=[], help="only this case (repeatable)")
     parser.add_argument("--json", type=Path, help="also write the scores as JSON")
