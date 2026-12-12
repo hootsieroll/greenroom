@@ -87,14 +87,19 @@ changing the setting back. This needs a decision before anything is deployed.
   code does what a larger model would do itself.
 - The card checks rely on a page giving each event its own block. Where no card can be found, a
   fact only has to appear somewhere in the same piece of the page.
-- Performers are the weak spot (88% precision, 79% recall): the model leaves some out, and code
-  doesn't guess them from the title.
+- Performers are the weak spot: 88% precision and 79% recall on the saved pages, and worse in a
+  live dry run on 2026-12-12. That run found every show (43 at Asheville Music Hall, 20 at
+  Harrah's), but about 18 of the 63 came back with no performers although the title names the
+  act ("Seven Teller", "DOOM GONG"). The model skips the field for some pieces of a page and not
+  others. The act is still in the title, and code doesn't guess it, because the same rule would
+  make "Throwback Thursday" a band.
 
 ## Alternatives considered
 
 - **Schematron-8B:** likely better at performers, but about 8.5 GB at the same precision on a
   16 GB machine, and probably more than twice as slow. Not worth it for the mistakes that are
-  left. Try it if a new venue scores badly on events, dates or links.
+  left while events, dates and links are right. It is the next thing to try if
+  missing performers turn out to matter, for example for deduplication.
 - **A paid model API outside AWS:** simple and cheap at this volume, but another account and key
   to look after, and it moves away from the all-AWS design in ADR-001.
 - **A hand-written parser per venue:** exact and fast for two venues, but it breaks silently when
