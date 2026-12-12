@@ -179,6 +179,24 @@ def test_an_on_sale_date_never_replaces_the_show_date() -> None:
     assert event.starts_at.date() == date(2027, 3, 20)
 
 
+def test_an_age_limit_the_model_skipped_is_read_from_the_card() -> None:
+    html = (
+        card("Radish", "Feb 6", "Ages 18 and up")
+        + card("Airshow", "Feb 9", "$21 at the door")  # a price, not an age
+    )
+    radish, airshow = read(
+        html,
+        ShownEvent(title="Radish", date_text="Feb 6"),
+        ShownEvent(title="Airshow", date_text="Feb 9"),
+    )
+    assert (radish.age, airshow.age) == ("18_plus", "unknown")
+
+
+def test_private_events_are_skipped() -> None:
+    title = "Closed for a Private Event"
+    assert read(card(title, "Feb 6"), ShownEvent(title=title, date_text="Feb 6")) == []
+
+
 def test_the_same_title_on_two_nights_gets_each_nights_own_link() -> None:
     html = card("Billy Strings", "Feb 4", link="https://t.example/ticket/1") + card(
         "Billy Strings", "Feb 5", link="https://t.example/ticket/2"

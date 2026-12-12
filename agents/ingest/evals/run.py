@@ -3,6 +3,7 @@
     uv run python -m evals.run                 # structured-data cases only: free, no AWS
     uv run python -m evals.run --with-model    # also the model case (calls Bedrock, ~$0.001)
     uv run python -m evals.run --with-model --extractor schematron  # local model, no AWS
+    # Add --model-only to hide structured data: how well would the model read every venue?
     uv run python -m evals.run --json out.json # machine-readable scores too
 
 How scoring works
@@ -28,6 +29,7 @@ import asyncio
 import json
 import re
 import sys
+import time
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
@@ -132,14 +134,15 @@ class CaseScore:
     fields: dict[str, Counts] = field(default_factory=lambda: dict[str, Counts]())
     mistakes: list[str] = field(default_factory=lambda: list[str]())
     skipped: str | None = None
+    seconds: float = 0.0
 
 
-def score_case(run: CaseRun) -> CaseScore:
+def score_case(run: CaseRun, model_only: bool = False) -> CaseScore:
     case, result = run.case, run.result
     score = CaseScore(
         name=case.name,
         status_ok=result.status == case.expect_status,
-        method_ok=result.method == case.expect_method,
+        method_ok=result.method == ("model" if model_only else case.expect_method),
         status=result.status,
         method=result.method,
         events=Counts(),
@@ -189,6 +192,18 @@ def score_case(run: CaseRun) -> CaseScore:
     return score
 
 
+def drop_unchecked(run: CaseRun) -> None:
+    """Forget candidates later than the last event in expected.json.
+
+    The structured-data cases were checked by hand for their first few event pages only, so
+    on the full listing nothing says whether a later event is right.
+    """
+    if run.case.needs_model or not run.case.expected:
+        return
+    last = max(expected_date(e) for e in run.case.expected)
+    run.candidates = [c for c in run.candidates if c.starts_at.astimezone(TZ).date() <= last]
+
+
 def overall(scores: list[CaseScore]) -> tuple[Counts, dict[str, Counts], Counts]:
     fields = {name: Counts() for name in SCORED_FIELDS}
     events, total = Counts(), Counts()
@@ -230,6 +245,8 @@ def print_scores(scores: list[CaseScore]) -> None:
         f"\nOVERALL  events P {pct(events.precision)} R {pct(events.recall)}   "
         f"fields P {pct(total.precision)} R {pct(total.recall)}"
     )
+    if any(s.seconds >= 1 for s in scores):  # only worth saying when a model ran
+        print("time     " + ", ".join(f"{s.name} {s.seconds:.0f}s" for s in scores))
     for s in scores:
         for m in s.mistakes[:8]:
             print(f"  [{s.name}] {m}")
@@ -268,8 +285,13 @@ async def main_async(args: argparse.Namespace) -> list[CaseScore]:
             session = boto3.Session(profile_name=args.profile, region_name=settings.region)
             extractor = make_extractor(settings, session)
         run_settings = replace(settings, max_detail_pages=case.max_detail_pages)
-        run = await run_case(case, extractor, run_settings)
-        scores.append(score_case(run))
+        started = time.perf_counter()
+        run = await run_case(case, extractor, run_settings, model_only=args.model_only)
+        if args.model_only:
+            drop_unchecked(run)
+        score = score_case(run, args.model_only)
+        score.seconds = time.perf_counter() - started
+        scores.append(score)
     return scores
 
 
@@ -282,6 +304,11 @@ def main(argv: list[str] | None = None) -> int:
         default="bedrock",
         help="which model reads pages: Claude on Bedrock, or local Schematron in Ollama",
     )
+    parser.add_argument(
+        "--model-only",
+        action="store_true",
+        help="with --with-model: hide structured data, so the model has to read every listing",
+    )
     parser.add_argument("--profile", default=None, help="AWS profile for Bedrock")
     parser.add_argument("--case", action="append", default=[], help="only this case (repeatable)")
     parser.add_argument("--json", type=Path, help="also write the scores as JSON")
@@ -289,6 +316,8 @@ def main(argv: list[str] | None = None) -> int:
         "--min-f1", type=float, default=0.0, help="exit 1 if overall field F1 is below this"
     )
     args = parser.parse_args(argv)
+    if args.model_only and not args.with_model:
+        parser.error("--model-only needs --with-model")
     scores = asyncio.run(main_async(args))
     print_scores(scores)
     total, fields, events = overall(scores)

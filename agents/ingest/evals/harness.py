@@ -27,6 +27,7 @@ from greenroom_ingest.extract import Extractor
 from greenroom_ingest.fake_mcp import FakeGreenroom, build_fake_server
 from greenroom_ingest.fetch import FetchBlocked, FetchError, FetchResult, SitePolicy
 from greenroom_ingest.snapshots import MemorySnapshotStore
+from greenroom_ingest.structured import soup_of
 from greenroom_ingest.tools_client import McpIngestTools
 from greenroom_ingest.venue_site import SourceResult, VenueSiteSpecialist
 
@@ -81,10 +82,15 @@ def load_cases(names: list[str] | None = None) -> list[Case]:
 
 
 class FixtureFetcher:
-    """A Fetcher that serves saved pages. Unknown URLs are 404s, as if the site had no page."""
+    """A Fetcher that serves saved pages. Unknown URLs are 404s, as if the site had no page.
 
-    def __init__(self, case: Case) -> None:
+    With ``model_only``, it hides everything the specialist could read without a model: only
+    the listing page is served, with its JSON-LD removed.
+    """
+
+    def __init__(self, case: Case, model_only: bool = False) -> None:
         self._case = case
+        self._model_only = model_only
         self.requested: list[str] = []
 
     async def fetch(self, url: str) -> FetchResult:
@@ -92,13 +98,19 @@ class FixtureFetcher:
         if url in self._case.blocked:
             raise FetchBlocked(f"{url}: HTTP 403 (fixture)")
         name = self._case.pages.get(url)
-        if name is None:
+        if name is None or (self._model_only and url != str(self._case.source.url)):
             raise FetchError(f"{url}: HTTP 404 (not in fixture)")
+        body = (self._case.folder / "pages" / name).read_bytes()
+        if self._model_only:
+            soup = soup_of(body.decode())
+            for script in soup.find_all("script"):
+                script.decompose()
+            body = str(soup).encode()
         return FetchResult(
             url=url,
             status=200,
             content_type=self._case.content_types.get(url, "text/html; charset=UTF-8"),
-            body=(self._case.folder / "pages" / name).read_bytes(),
+            body=body,
             fetched_at=self._case.now,
         )
 
@@ -114,9 +126,11 @@ class CaseRun:
     requested: list[str]
 
 
-async def run_case(case: Case, extractor: Extractor | None, settings: Settings) -> CaseRun:
+async def run_case(
+    case: Case, extractor: Extractor | None, settings: Settings, model_only: bool = False
+) -> CaseRun:
     state = FakeGreenroom(sources=[case.source])
-    fetcher = FixtureFetcher(case)
+    fetcher = FixtureFetcher(case, model_only)
     async with Client(build_fake_server(state)) as client:
         specialist = VenueSiteSpecialist(
             settings=settings,

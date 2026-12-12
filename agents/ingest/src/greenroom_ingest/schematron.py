@@ -239,6 +239,12 @@ _HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"]
 _CONTEST = re.compile(r"\b(competition|tournament|championships?|wrestling|gymnastics)\b", re.I)
 
 
+_PRIVATE = re.compile(r"\bprivate (?:event|party)\b|^closed\b", re.I)
+_AGE_LIMIT = re.compile(
+    r"\ball ages\b|\bages (?:18|21)\b|\b(?:18|21)(?:\s?\+| (?:and|&) (?:up|over)\b)", re.I
+)
+
+
 def _words(text: str) -> str:
     return " ".join(text.lower().split())
 
@@ -324,6 +330,7 @@ def to_parsed_events(
             not title
             or _words(title) not in page_words
             or when is None
+            or _PRIVATE.search(title)
             or item.kind in ("sports", "competition")
         ):
             continue
@@ -351,6 +358,11 @@ def to_parsed_events(
             # "7 pm - 9:30 pm" is when the show starts and ends, not doors and show.
             start, doors = doors, None
         price_text = if_shown(item.price_text)
+        age = parse_age(if_shown(item.age_text))
+        if age == "unknown" and card is not None:
+            # The model skips some age limits, but their wording is easy to spot.
+            limit = _AGE_LIMIT.search(card.get_text(" "))
+            age = parse_age(limit[0]) if limit else age
         prices = [float(p) for p in _MONEY.findall(price_text or "")]
         event_url = real_link(item.event_url)
         events.append(
@@ -371,7 +383,7 @@ def to_parsed_events(
                 price_max=max(prices) if len(set(prices)) > 1 else None,
                 is_free="free" in (price_text or "").lower() and not prices,
                 price_notes=price_text,
-                age=parse_age(if_shown(item.age_text)),
+                age=age,
                 status=parse_status(if_shown(item.status_text)),
                 confidence=FIXED_CONFIDENCE,
                 uncertain_fields=[] if start and year_shown else ["startsAt"],
