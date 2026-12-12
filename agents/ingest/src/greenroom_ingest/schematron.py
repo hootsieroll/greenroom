@@ -72,7 +72,11 @@ class ShownListing(BaseModel):
 
 # ------------------------------------------------------------------ page → pieces of clean HTML
 
-_DROP = ["script", "style", "noscript", "svg", "iframe", "form", "header", "footer", "nav"]
+_DROP = ["script", "style", "noscript", "svg", "iframe", "form", "nav"]
+# The site's own banner and footer are noise, but one inside an event is part of that event:
+# many calendar plugins put an event's title in <article><header>.
+_DROP_OUTSIDE_EVENTS = ["header", "footer"]
+_EVENT_WRAPPERS = ["article", "li"]
 _KEEP_EMPTY = {"br", "hr"}
 
 
@@ -81,6 +85,9 @@ def clean_html(soup: BeautifulSoup, base_url: str) -> Tag:
     copy = soup_of(str(soup))
     for tag in copy(_DROP):
         tag.decompose()
+    for tag in copy(_DROP_OUTSIDE_EVENTS):
+        if tag.find_parent(_EVENT_WRAPPERS) is None:
+            tag.decompose()
     for comment in copy.find_all(string=lambda s: isinstance(s, Comment)):
         comment.extract()
     # Children come after their parents in find_all, so going backwards empties inside out.
@@ -141,6 +148,10 @@ _NUMERIC = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b")
 _ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 _YEAR = re.compile(r"\b(20\d{2})\b")
 _TIME = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m", re.I)
+# \u2013 and \u2014 are the en and em dashes.
+_TIME_RANGE = re.compile(
+    _TIME.pattern + r"\.?\s*(?:-|\u2013|\u2014|to|until)\s*" + _TIME.pattern, re.I
+)
 _MONEY = re.compile(r"\$\s*(\d+(?:\.\d{1,2})?)")
 
 
@@ -178,6 +189,26 @@ def parse_shown_time(text: str | None) -> time | None:
         return None
     hour = int(found[1]) % 12 + (12 if found[3].lower() == "p" else 0)
     return time(hour, int(found[2] or 0))
+
+
+def shown_time_ranges(text: str) -> set[tuple[time, time]]:
+    """Every "7 pm - 9:30 pm" in the text, as (start, end)."""
+    ranges: set[tuple[time, time]] = set()
+    for found in _TIME_RANGE.finditer(text):
+        first, last = (parse_shown_time(m[0]) for m in _TIME.finditer(found[0]))
+        if first and last:
+            ranges.add((first, last))
+    return ranges
+
+
+_BRACKETED_END = re.compile(r"\s*\([^()]*\)$")
+_NIGHT_NUMBER = re.compile(r"[\s:,\u2013-]+night\s+(?:\d+|one|two|three|four)$", re.I)
+
+
+def performer_name(text: str) -> str:
+    """The act's name without a note after it: "Jeff Sipe (ARU)", "Domocile Night 2"."""
+    name = _NIGHT_NUMBER.sub("", _BRACKETED_END.sub("", text.strip()))
+    return name or text.strip()
 
 
 def parse_age(text: str | None) -> Literal["all_ages", "18_plus", "21_plus", "unknown"]:
@@ -251,6 +282,7 @@ def to_parsed_events(
     """Turn copied text into ParsedEvents. Anything not found in ``source_html`` is dropped."""
     piece = soup_of(source_html)
     links = {str(a["href"]) for a in piece.find_all("a", href=True)}
+    ranges = shown_time_ranges(piece.get_text(" "))
     page_words = " ".join(piece.get_text(" ").lower().split())
 
     def on_page(text: str | None) -> bool:
@@ -283,6 +315,9 @@ def to_parsed_events(
         ticket_url = ticket_link(card) if card is not None else None
         start = parse_shown_time(item.show_time) if on_page(item.show_time) else None
         doors = parse_shown_time(item.doors_time) if on_page(item.doors_time) else None
+        if doors and start and (doors, start) in ranges:
+            # "7 pm - 9:30 pm" is when the show starts and ends, not doors and show.
+            start, doors = doors, None
         price_text = item.price_text if on_page(item.price_text) else None
         prices = [float(p) for p in _MONEY.findall(price_text or "")]
         event_url = real_link(item.event_url)
@@ -294,7 +329,7 @@ def to_parsed_events(
                 starts_at=datetime.combine(day, start or PLACEHOLDER_START, tzinfo=tz),
                 read_from=page_url,
                 doors_at=datetime.combine(day, doors, tzinfo=tz) if doors else None,
-                performers=[p.strip() for p in item.performers if on_page(p)],
+                performers=[performer_name(p) for p in item.performers if on_page(p)],
                 ticket_url=ticket_url or real_link(item.ticket_url),
                 price_min=min(prices, default=None),
                 price_max=max(prices, default=None),
