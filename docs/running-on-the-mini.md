@@ -28,7 +28,7 @@ not checked**, so treat "deployed" as "its deploy job succeeded on 2026-12-08".
 | Ingest agent | not on `main` | `claude/ingest-agent-b7d373`, included in this branch |
 | Schematron extractor | not on `main` | this branch |
 | Gateway client (`gateway.py`) | built, tested over HTTP against the fake server, **never run against the real Gateway** | this branch |
-| Daily wrapper and launchd template | built, not installed | this branch |
+| Daily wrapper and launchd template | built, not installed. A dry run of the wrapper passed on 2026-12-12 (125 events, under 3 minutes; both model venues were unchanged that day, so they were skipped) | this branch |
 | AWS identity for the job | missing | step 4 |
 | Email when a pass fails | missing | step 8 |
 
@@ -173,8 +173,8 @@ never falls back to another identity.
    security add-generic-password -s greenroom-ingest-aws -a "$USER" -T /usr/bin/security -w
    ```
 
-6. 🔑 **One real pass by hand, for one venue,** writing to the real database. Asheville Yards is
-   the smallest. Then check the event through the REST API and that the dead-letter queue is
+6. 🔑 **One real pass by hand, for one venue,** writing to the real database. Highland
+   Brewing is the smallest (10 events, one page). Then check the events through the REST API and that the dead-letter queue is
    empty. Then one full pass.
 7. 🔑 **Install the job.** Use a separate clone that only follows `main`, such as
    `~/Services/greenroom`, so switching branches during development can't change or break it. Fill
