@@ -378,7 +378,7 @@ def anyio_backend() -> str:      # any test with an `anyio_backend` parameter ge
     return "asyncio"
 ```
 
-Built-in ones help too: `tmp_path` is a fresh temporary folder per test (`test_fetch.py`
+Built-in fixtures help too: `tmp_path` is a fresh temporary folder per test (`test_fetch.py`
 uses it for the disk cache). `conftest.py` is where shared fixtures live; pytest loads it
 automatically (≈ a vitest `setupFiles` entry, but scoped to its folder).
 
@@ -401,6 +401,21 @@ found on a real page becomes one more line.
   TypeScript it still exists at run time: `get_args(ExtractorName)` gives the tuple of names,
   so `config.py` writes the list once and uses it for the type, the check and the CLI flag.
 - `cast(ExtractorName, value)` ≈ `value as ExtractorName`: it checks nothing, so check first.
+
+## 23. Generators that pause
+
+A function with `yield` in it doesn't run when called. It returns a generator, which runs up to
+the `yield`, hands over a value and waits there (≈ `function*`). Two places use that pause:
+
+- `@asynccontextmanager` ([gateway.py](src/greenroom_ingest/gateway.py)): code before the `yield`
+  runs when `async with` opens, the yielded value is what `as client` gets, and code after it runs
+  on the way out, errors included.
+- `SignedRequests.auth_flow`: the HTTP library runs it up to the `yield`, sends the request it
+  was given, and could hand the response back in.
+
+`subprocess.run([...], timeout=3600)` ([daily.py](src/greenroom_ingest/daily.py)) starts another
+program and waits (≈ `spawnSync`). Passing a list, not one string, means no shell is involved, so
+nothing in the arguments needs quoting.
 
 ## Try this
 

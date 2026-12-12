@@ -1,6 +1,6 @@
-# ADR-011: Swappable extractors, with a local model as fallback
+# ADR-011: Swappable extractors, with ingestion on the Mac mini for now
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-12)
 - **Date:** 2026-12-12
 - **Related:** [ADR-001](0001-overall-architecture.md), [ADR-005](0005-event-contract.md),
   ADR-008 (agent framework and per-agent models, not yet written)
@@ -63,26 +63,33 @@ How far to trust this:
 Reading takes about 40 seconds per 6,000 characters of cleaned HTML, so about 4 minutes each for
 Harrah's and Asheville Music Hall. Unchanged pages are skipped, so most passes would take less.
 
-## Open question: where does ingestion run?
+### Where ingestion runs
 
-ADR-001 puts the agents on AgentCore Runtime in AWS. AWS can't easily reach a model on a home
-Mac mini, so choosing Schematron also means choosing one of these:
+5. **The whole pass runs on the Mac mini, once a day, while Bedrock is closed.** The mini fetches
+   the pages, reads them with Schematron where needed, and submits candidates through the same
+   AgentCore Gateway tools the agents would use in AWS. Everything behind the Gateway (queue,
+   worker, database, API) stays in AWS as ADR-001 has it. Only that job sets
+   `GREENROOM_EXTRACTOR=schematron`.
 
-| Option | For | Against |
-| --- | --- | --- |
-| **A. The whole pass runs on the mini** on a schedule and submits through the Gateway | Only outbound calls; no cost; nothing new to build in AWS | Depends on one home machine; the mini needs its own narrow AWS credentials; AgentCore Runtime goes unused for now |
-| **B. Split:** AWS runs the pass, the mini reads the `needs_model` pages from S3 | The other venues don't depend on the mini | Two schedules and a hand-off to build for two venues |
-| **C. Tunnel** from AWS to Ollama on the mini | The pipeline stays in AWS | Exposes a home machine, and Ollama has no sign-in of its own |
-| **D. Run Schematron in AWS** | No home machine | A CPU Lambda would be slow and a GPU instance would break the $25 a month budget |
-| **E. Wait for Bedrock** | No change to ADR-001 | No date, and two venues stay empty |
+   The mini only makes outbound calls, it adds no AWS cost of its own, and going back is a
+   settings change. The plan is in [Running ingestion on the mini](../running-on-the-mini.md).
 
-Leaning towards **A** while Bedrock is closed. It needs the least building and is undone by
-changing the setting back. This needs a decision before anything is deployed.
+**What would make us switch back to Bedrock:** AWS grants this account model access, and a Haiku
+run of `evals.run --with-model` on Harrah's and Asheville Music Hall does at least as well as
+Schematron (events 100 / 100, fields 98.0 / 97.0 over the two) within the $25 a month budget.
+Then the pass moves to AgentCore Runtime as ADR-001 planned, the launchd job is unloaded and its
+AWS credentials are deleted. Revisit sooner if the mini misses passes for more than a few days
+in a month.
 
 ## Consequences
 
 - Both venues that need a model can be read today, at no cost per call and with no Bedrock.
 - Switching back to Bedrock is one setting, and the evals can compare the two on the same pages.
+- Ingestion depends on one home machine, its power and its internet connection. If it stops, the
+  site keeps serving the events it has, and they slowly go out of date.
+- The mini holds AWS credentials for an unattended job, so they can do very little (see the plan).
+- AgentCore Runtime, the Browser tool and agent routing go unused for now, since they need AWS or
+  Bedrock. Fleetwood's and Sierra Nevada still need a browser either way.
 - There are two extractors to maintain. `schematron.py` has more rules than `extract.py`, since
   code does what a larger model would do itself.
 - The card checks rely on a page giving each event its own block. Where no card can be found, a
@@ -95,6 +102,20 @@ changing the setting back. This needs a decision before anything is deployed.
   make "Throwback Thursday" a band.
 
 ## Alternatives considered
+
+Where ingestion runs:
+
+- **Split: AWS runs the pass, the mini reads the pages that need a model from S3.** The other
+  venues wouldn't depend on the mini, but it means two schedules and a hand-off to build for two
+  venues.
+- **A tunnel from AWS to Ollama on the mini.** The pipeline would stay in AWS, but it exposes a
+  home machine, and Ollama has no sign-in of its own.
+- **Schematron in AWS.** No home machine, but a CPU Lambda would be slow and a GPU instance would
+  break the $25 a month budget.
+- **Wait for Bedrock.** No change to ADR-001, but there is no date, and
+  Harrah's and Asheville Music Hall would stay empty until then.
+
+Which model:
 
 - **Schematron-8B:** likely better at performers, but about 8.5 GB at the same precision on a
   16 GB machine, and probably more than twice as slow. Not worth it for the mistakes that are

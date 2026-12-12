@@ -61,7 +61,7 @@ uv run greenroom-ingest --dry-run --extractor schematron  # local model in Ollam
 uv run greenroom-ingest --profile greenroom            # snapshots go to S3 (see below)
 ```
 
-The CLI runs one ingest pass against an **in-process fake MCP server**
+By default the CLI runs one ingest pass against an **in-process fake MCP server**
 ([fake_mcp.py](src/greenroom_ingest/fake_mcp.py)). The fake loads its sources from the
 venue seed (`packages/db/seed/venues.ts`, read through Node) and records the
 candidates it receives instead of writing them anywhere. It validates every call with the
@@ -71,12 +71,19 @@ contract's tool schemas, as the real tools do.
 | --- | --- |
 | `--dry-run` | no AWS writes: snapshots go to `.local/snapshots/` (git-ignored) |
 | `--extractor NAME` | what reads pages with no structured data: `bedrock` (default) or `schematron` |
+| `--gateway-url URL` | call the real tools at this AgentCore Gateway (ignored with `--dry-run`) |
 | `--no-model` | never call a model; sources that need it end as `needs_model` |
 | `--force` | process sources even if the listing page is unchanged since last time |
 | `--only X` | only sources whose id or URL contains `X` (repeatable) |
 | `--routing agent` | let the orchestrator model route sources (default: a routing table) |
 | `--max-detail-pages N` | event pages read per source (default 40) |
 | `--out file.json` | write the run report and every candidate |
+
+With `GREENROOM_GATEWAY_URL` set and no `--dry-run`, the CLI calls the real tools instead
+([gateway.py](src/greenroom_ingest/gateway.py)): MCP over HTTPS, each request signed with the
+`--profile` credentials. It also needs `GREENROOM_ARTIFACTS_BUCKET`, since stored events point
+at their snapshots. It exits 1 if a source failed, the model was down or there was nothing to
+check.
 
 Without `--dry-run`, snapshots go to the artifacts bucket named in
 `GREENROOM_ARTIFACTS_BUCKET` (its lifecycle rule expires `snapshots/` after a year).
@@ -139,7 +146,7 @@ the Bedrock console (Model access → Anthropic → submit the use-case form).
 `--extractor schematron` reads pages with
 [Schematron-3B](https://huggingface.co/inference-net/Schematron-3B), a small open HTML-to-JSON
 model running in [Ollama](https://ollama.com) on this machine: no AWS, no cost per call. See
-[ADR-011](../../docs/adr/0011-swappable-extractors.md) (proposed). One-time setup, a 3.4 GB
+[ADR-011](../../docs/adr/0011-swappable-extractors.md). One-time setup, a 3.4 GB
 download:
 
 ```bash
@@ -234,7 +241,18 @@ split ("Bird and Byron" is one band, "Chicago Farmer and Ed Jurdi" is two acts).
 - **Gateway tool names** are prefixed (`get-sources___get_sources`); the MCP client maps
   them back to the contract names.
 
-## Deploying (not done yet)
+## Running every day on the Mac mini (not installed yet)
+
+While Bedrock is closed, the daily pass will run on the mini
+([ADR-011](../../docs/adr/0011-swappable-extractors.md)).
+[Running ingestion on the mini](../../docs/running-on-the-mini.md) has the plan and what each
+step needs. Rehearse it without AWS:
+
+```bash
+uv run python -m greenroom_ingest.daily --dry-run   # logs: ~/Library/Logs/greenroom-ingest/dry-run
+```
+
+## Deploying to AgentCore Runtime (later, once Bedrock is open)
 
 What AgentCore Runtime deployment will need:
 
@@ -242,9 +260,7 @@ What AgentCore Runtime deployment will need:
   (`bedrock_agentcore` app) that runs `Orchestrator.run_pass()` once per invocation.
 - **Agent CDK stack** in `infra/`: the Runtime, an execution role, and an EventBridge
   Scheduler rule (daily) that invokes it.
-- **MCP over Gateway**: replace the fake server with an MCP client to the Gateway URL,
-  signing requests with SigV4 (service `bedrock-agentcore`). The role needs
-  `bedrock-agentcore:InvokeGateway`.
+- **MCP over Gateway**: done in `gateway.py`. The role needs `bedrock-agentcore:InvokeGateway`.
 - **IAM**: `bedrock:InvokeModel*` on the Haiku inference profile; `s3:GetObject` and
   `s3:PutObject` on `artifacts/snapshots/*`.
 - **AgentCore Browser**: a `PageRenderer` backed by a Browser session (Playwright over
@@ -262,6 +278,8 @@ What AgentCore Runtime deployment will need:
   - `schematron.py`: the same job with a local model in Ollama
   - `candidates.py`: ParsedEvent → validated EventCandidate, batching
   - `snapshots.py`: S3 / local snapshot stores
+  - `gateway.py`: signed MCP connection to the real tools on AgentCore Gateway
+  - `daily.py`: the unattended daily run on the mini; `launchd/` has its job template
   - `tools_client.py`, `fake_mcp.py`: the MCP tools, and an in-process fake server
   - `seed.py`, `config.py`, `cli.py`: seed sources, settings, the `greenroom-ingest` CLI
   - `base.py`: `ContractModel`: strict mode, camelCase output, shared by all models
