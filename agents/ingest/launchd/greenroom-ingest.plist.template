@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- A template, not installed by anything. docs/running-on-the-mini.md says how to fill in the
+     __NAMES__ and load it. Nothing in here is secret: the AWS key stays in the Keychain. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.greenroom.ingest</string>
+
+  <!-- caffeinate -i keeps the mini from sleeping in the middle of a pass. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/caffeinate</string>
+    <string>-i</string>
+    <string>__CHECKOUT__/agents/ingest/.venv/bin/python</string>
+    <string>-m</string>
+    <string>greenroom_ingest.daily</string>
+    <string>--profile</string>
+    <string>greenroom-ingest</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__CHECKOUT__/agents/ingest</string>
+
+  <!-- This job only. The extractor's default in the code is still Bedrock. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>GREENROOM_EXTRACTOR</key>
+    <string>schematron</string>
+    <key>GREENROOM_GATEWAY_URL</key>
+    <string>__GATEWAY_URL__</string>
+    <key>GREENROOM_ARTIFACTS_BUCKET</key>
+    <string>__ARTIFACTS_BUCKET__</string>
+    <key>AWS_REGION</key>
+    <string>us-east-1</string>
+  </dict>
+
+  <!-- At login (so after a reboot), then 06:00, 10:00, 14:00 and 18:00 local time. Once a pass
+       succeeds, the other starts that day do nothing. A start missed while asleep happens on
+       waking; one missed while switched off is covered by the start at login. -->
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Hour</key><integer>14</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>0</integer></dict>
+  </array>
+
+  <!-- Only for trouble before the job's own log opens. Each pass logs to run-<time>.log here. -->
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/greenroom-ingest.launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/greenroom-ingest.launchd.log</string>
+</dict>
+</plist>
