@@ -20,6 +20,7 @@ from greenroom_ingest.schematron import (
     card_dates,
     clean_html,
     event_cards,
+    merge_repeats,
     parse_age,
     parse_shown_date,
     parse_shown_time,
@@ -118,6 +119,13 @@ def test_a_time_range_is_start_and_end_not_doors_and_show() -> None:
 )
 def test_performer_names_lose_trailing_notes(text: str, expected: str) -> None:
     assert performer_name(text) == expected
+
+
+def test_and_more_is_not_a_performer() -> None:
+    html = card("Winter Jam", "Feb 6", "Radish, Morphine, Special Guests &amp; More")
+    names = ["Radish", "Morphine", "Special Guests", "More"]
+    [event] = read(html, ShownEvent(title="Winter Jam", date_text="Feb 6", performers=names))
+    assert event.performers == ["Radish", "Morphine"]
 
 
 def test_reads_age_and_status() -> None:
@@ -259,6 +267,21 @@ def test_ticket_link_is_found_by_text_or_address() -> None:
     assert ticket_link(by_text) == "https://x.example/1"
     assert ticket_link(by_address) == "https://ticketmaster.example/event/1"
     assert ticket_link(soup_of('<div><a href="/info">More</a></div>')) is None
+
+
+def test_an_event_shown_twice_is_merged_and_keeps_the_fuller_read() -> None:
+    html = card("Radish", "Feb 6", "with Airshow", link="https://t.example/ticket/1")
+    short = ShownEvent(title="Radish", date_text="Feb 6", performers=["Airshow"])
+    full = ShownEvent(title="Radish", date_text="Feb 6", performers=["Radish", "Airshow"])
+    other_night = card("Radish", "Feb 7")
+    events = [
+        *read(html, short),
+        *read(html, full),
+        *read(other_night, ShownEvent(title="Radish", date_text="Feb 7")),
+    ]
+    merged = merge_repeats(events)
+    assert [e.starts_at.day for e in merged] == [6, 7]
+    assert merged[0].performers == ["Radish", "Airshow"]
 
 
 # ------------------------------------------------------------------- cleaning and splitting

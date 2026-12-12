@@ -205,6 +205,10 @@ _BRACKETED_END = re.compile(r"\s*\([^()]*\)$")
 _NIGHT_NUMBER = re.compile(r"[\s:,\u2013-]+night\s+(?:\d+|one|two|three|four)$", re.I)
 
 
+# The end of "X, Y & More", which a model can take for one more act.
+_NOT_AN_ACT = re.compile(r"(?:and |& )?(?:(?:many )?more|special guests?|tba|tbd)!*", re.I)
+
+
 def performer_name(text: str) -> str:
     """The act's name without a note after it: "Jeff Sipe (ARU)", "Domocile Night 2"."""
     name = _NIGHT_NUMBER.sub("", _BRACKETED_END.sub("", text.strip()))
@@ -357,7 +361,11 @@ def to_parsed_events(
                 starts_at=datetime.combine(day, start or PLACEHOLDER_START, tzinfo=tz),
                 read_from=page_url,
                 doors_at=datetime.combine(day, doors, tzinfo=tz) if doors else None,
-                performers=[performer_name(p) for p in item.performers if if_shown(p)],
+                performers=[
+                    performer_name(p)
+                    for p in item.performers
+                    if if_shown(p) and not _NOT_AN_ACT.fullmatch(p.strip())
+                ],
                 ticket_url=ticket_url or real_link(item.ticket_url),
                 price_min=min(prices, default=None),
                 price_max=max(prices) if len(set(prices)) > 1 else None,
@@ -370,6 +378,22 @@ def to_parsed_events(
             )
         )
     return events
+
+
+def merge_repeats(events: list[ParsedEvent]) -> list[ParsedEvent]:
+    """One event per title and start. Pages often show some twice: a carousel, then the list.
+
+    The first copy wins, but takes what it lacks from the others, and the longest performer
+    list: every name was on the page, so the longer one is the better read.
+    """
+    merged: dict[tuple[str, datetime], ParsedEvent] = {}
+    for event in events:
+        first = merged.setdefault((_words(event.title), event.starts_at), event)
+        if len(event.performers) > len(first.performers):
+            first.performers = event.performers
+        first.ticket_url = first.ticket_url or event.ticket_url
+        first.doors_at = first.doors_at or event.doors_at
+    return list(merged.values())  # a dict keeps the order its keys were added in
 
 
 # ------------------------------------------------------------------------------- the extractor
@@ -404,7 +428,7 @@ class SchematronExtractor:
                 except ValidationError as error:  # e.g. the answer hit max_output_tokens
                     raise ModelUnavailable(f"unreadable answer from {self.model}") from error
                 events += to_parsed_events(listing.events, piece, page_url, today, tz)
-        return ExtractionResult(events, self.model, tokens_in, tokens_out)
+        return ExtractionResult(merge_repeats(events), self.model, tokens_in, tokens_out)
 
     async def _ask(self, client: httpx.AsyncClient, piece: str) -> dict[str, Any]:
         schema = ShownListing.model_json_schema()
