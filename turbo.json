@@ -6,7 +6,7 @@
     },
     "build": {
       "dependsOn": ["^build", "codegen"],
-      "outputs": ["dist/**", "dist-lambda/**", ".next/**", "!.next/cache/**"]
+      "outputs": ["dist/**", "dist-lambda/**", "out/**", ".next/**", "!.next/cache/**"]
     },
     "typecheck": {
       "dependsOn": ["^build", "codegen"]

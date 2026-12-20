@@ -5,6 +5,7 @@ import { GreenroomCiStack } from "./ci-stack.js";
 import { GreenroomDataStack } from "./data-stack.js";
 import { GreenroomIngestRunnerStack } from "./ingest-runner-stack.js";
 import { GreenroomIngestStack } from "./ingest-stack.js";
+import { GreenroomWebStack } from "./web-stack.js";
 
 export const REGION = "us-east-1";
 export const BUDGET_EMAIL_CONTEXT_KEY = "budgetEmail";
@@ -41,6 +42,7 @@ export function buildApp(
   api: GreenroomApiStack;
   ingest: GreenroomIngestStack;
   ingestRunner: GreenroomIngestRunnerStack;
+  web: GreenroomWebStack;
 } {
   const env = options.env ?? process.env;
 
@@ -89,8 +91,14 @@ export function buildApp(
     ingest,
   });
 
+  const web = new GreenroomWebStack(app, "GreenroomWeb", {
+    env: stackEnv,
+    description:
+      "Greenroom web: Next.js static export in a private S3 bucket behind CloudFront (ADR-004).",
+  });
+
   Tags.of(app).add("project", "greenroom");
   Validations.of(app).addPlugins(new AwsSolutionsChecks(app, { verbose: true }));
 
-  return { ci, data, api, ingest, ingestRunner };
+  return { ci, data, api, ingest, ingestRunner, web };
 }

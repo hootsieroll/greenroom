@@ -22,6 +22,7 @@
   "devDependencies": {
     "@eslint/js": "catalog:",
     "@greenroom/api": "workspace:*",
+    "@greenroom/web": "workspace:*",
     "@types/node": "catalog:",
     "aws-cdk": "catalog:",
     "eslint": "catalog:",

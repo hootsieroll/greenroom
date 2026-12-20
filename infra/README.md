@@ -10,8 +10,8 @@ AWS CDK app (TypeScript), workspace package `@greenroom/infra`. One stack per co
 | `GreenroomApi`          | NestJS REST Lambda in the VPC, HTTP API (public MCP later)            | written |
 | `GreenroomIngest`       | AgentCore Gateway + 4 MCP tool Lambdas, SQS + DLQ, worker, 2 alarms   | written |
 | `GreenroomIngestRunner` | Limited IAM user for the daily job on the Mac mini                    | written |
+| `GreenroomWeb`          | Next.js static export in private S3 behind CloudFront (ADR-004)       | written |
 | `Agent`                 | ECR image, AgentCore Runtime, EventBridge Scheduler                   | later   |
-| `Web`                   | Next.js hosting (ADR-004)                                             | later   |
 | `Observability`         | Dashboards, alarms, log retention                                     | later   |
 
 The CDK CLI (`aws-cdk`) is a dev dependency, so no global `cdk` is needed. The app runs from
@@ -237,6 +237,52 @@ them. Delete the access key before deleting the stack: IAM won't delete a user t
 cdk-nag: two IAM5 findings, for the `snapshots/*` wildcard and for `PutMetricData`, which has
 no resource type (a namespace condition limits it). Cost: $0.
 
+## `GreenroomWeb`
+
+The public website ([`apps/web`](../apps/web/README.md), [ADR-004](../docs/adr/0004-nextjs-hosting.md)).
+The site is a Next.js static export; every page fetches its data from `GreenroomApi` in the
+visitor's browser, so nothing here runs when nobody visits.
+
+- **Bucket**: private (block public access, no website hosting), SSE-S3, SSL-only (TLS 1.2+),
+  bucket-owner-enforced, retained on stack delete (its files are rebuildable).
+- **CloudFront**: origin access control (only this distribution may `s3:GetObject`), HTTPS only
+  (HTTP redirects), HTTP/2 and 3, compression, price class 100 (North America and Europe).
+  - `/_next/static/*` (hashed file names): AWS managed `CachingOptimized`; objects carry
+    `Cache-Control: public, max-age=31536000, immutable`.
+  - Everything else (HTML, RSC payloads): own cache policy, query string not in the key
+    (`/event/?id=…` is the same HTML for every id); objects carry
+    `public, max-age=0, s-maxage=300, must-revalidate`, so browsers revalidate and edges keep
+    a copy for 5 minutes.
+  - A viewer-request **CloudFront Function** maps `/explore/` to `/explore/index.html` and
+    redirects `/explore` (query string kept) to `/explore/`; files pass through.
+  - S3 answers 403 for a missing key (no `ListBucket`), so 403 and 404 show `/404.html` as 404.
+  - **Security headers** (response headers policy): HSTS (2 years), a Content-Security-Policy
+    (`connect-src` allows `*.execute-api.us-east-1.amazonaws.com`; scripts and styles need
+    `'unsafe-inline'` for Next.js's inline bootstrap), `X-Frame-Options: DENY`, `nosniff`,
+    `strict-origin-when-cross-origin`, a restrictive `Permissions-Policy`.
+- **Upload**: two `BucketDeployment`s from `apps/web/out`. Hashed assets go first and are never
+  pruned (a page still open from the last release keeps loading its chunks); then the pages,
+  pruned, followed by one CloudFront invalidation of `/*` (one path; the first 1,000 a month are
+  free). The CDK-managed copy Lambda runs only during a deploy; its logs are kept 30 days.
+- **API URL**: baked in at build time from `NEXT_PUBLIC_API_URL`, which defaults to the live
+  `GreenroomApi` stage (`apps/web/src/lib/api.ts`). If that HttpApi is ever replaced, update the
+  default. The API already allows any origin (CORS), so the site needs nothing from it.
+- `@greenroom/web` is a dev dependency of this package, so Turborepo builds the export before
+  the infra tests, as it builds the API bundle. Synth fails if `apps/web/out` is missing.
+- Outputs: `SiteUrl` (`https://<id>.cloudfront.net/`), `DistributionId`, `SiteBucketName`.
+  The deploy workflow writes the site URL to its job summary.
+
+Cost: ~$0/month at demo traffic. CloudFront's always-free tier covers 1 TB out and 10 M
+requests a month, CloudFront Functions 2 M invocations; the site is ~1.4 MB in S3 (well under
+a cent). No custom domain yet: a Route 53 zone ($0.50/month) and an ACM certificate (free)
+would come with one.
+
+cdk-nag: S1 (no access logs on the site bucket), CFR1 (no geo restriction), CFR2 (no WAF: about
+$6+/month for static files), CFR3 (no CloudFront access logs, for now), CFR4 (default
+certificate; TLS policy fixed by CloudFront until a custom domain), and the BucketDeployment
+handler's IAM4/IAM5/L1 findings (CDK's own grants on the two buckets and
+`cloudfront:CreateInvalidation`).
+
 ## Scripts
 
 Run from the repo root (`corepack pnpm --filter @greenroom/infra <script>`) or inside `infra/`:
@@ -295,10 +341,10 @@ Each workflow job that needs AWS asks GitHub for an OIDC token (`permissions: id
 and exchanges it for short-lived credentials with `aws-actions/configure-aws-credentials` in
 `us-east-1`. No access keys are stored anywhere.
 
-| Workflow                                                    | Trigger                                                             | Role                       | Runs                                                          |
-| ----------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------- |
-| [`infra-diff.yml`](../.github/workflows/infra-diff.yml)     | pull request touching `infra/**`, `packages/contracts/**`, lockfile | `vars.AWS_PR_ROLE_ARN`     | `cdk diff --all --method=template` → job summary              |
-| [`infra-deploy.yml`](../.github/workflows/infra-deploy.yml) | push to `main` on the same paths, or manual run                     | `vars.AWS_DEPLOY_ROLE_ARN` | infra tests, then `cdk deploy --all --require-approval never` |
+| Workflow                                                    | Trigger                                                              | Role                       | Runs                                                          |
+| ----------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------- |
+| [`infra-diff.yml`](../.github/workflows/infra-diff.yml)     | pull request touching `infra/**`, `apps/**`, `packages/**`, lockfile | `vars.AWS_PR_ROLE_ARN`     | `cdk diff --all --method=template` → job summary              |
+| [`infra-deploy.yml`](../.github/workflows/infra-deploy.yml) | push to `main` on the same paths, or manual run                      | `vars.AWS_DEPLOY_ROLE_ARN` | infra tests, then `cdk deploy --all --require-approval never` |
 
 - **Deploy**: the deploy role can only assume the CDK bootstrap roles; the CDK CLI assumes the
   deploy and publishing roles itself. Runs are serialized (`concurrency: infra-deploy`) and never

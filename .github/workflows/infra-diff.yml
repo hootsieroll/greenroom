@@ -9,7 +9,9 @@ on:
       - "packages/contracts/**"
       - "packages/db/**"
       - "apps/api/**"
+      - "apps/web/**"
       - "pnpm-lock.yaml"
+      - "turbo.json"
       - ".github/workflows/infra-diff.yml"
 
 permissions:
@@ -50,8 +52,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # The API stack deploys apps/api/dist-lambda, so build it (and what it needs) first.
-      - run: pnpm turbo run build --filter=@greenroom/api...
+      # The stacks deploy apps/api/dist-lambda and apps/web/out: build everything infra
+      # depends on (and what those need) first.
+      - run: pnpm turbo run build --filter=@greenroom/infra^...
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
