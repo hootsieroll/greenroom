@@ -230,11 +230,18 @@ def looks_script_rendered(soup: BeautifulSoup) -> bool:
 # --------------------------------------------------------------------------- value parsing
 
 
+# Some WordPress calendars escape their text twice, so it arrives with a visible backslash:
+# "the 1930\\'s", or a backslash and an "n" where a line ended.
+_ESCAPED_SPACE = re.compile(r"\\[nrt](?![a-z])")
+_ESCAPED_MARK = re.compile(r"""\\(['"/])""")
+
+
 def clean_text(value: Any, limit: int) -> str | None:
     """HTML-unescape, strip tags and squash whitespace; None for empty values."""
     if not isinstance(value, str):
         return None
     text = re.sub(r"<[^>]+>", " ", html.unescape(value))
+    text = _ESCAPED_MARK.sub(r"\1", _ESCAPED_SPACE.sub(" ", text))
     text = re.sub(r"\s+", " ", text).strip()
     return text[:limit] if text else None
 
@@ -269,6 +276,10 @@ def age_from_text(text: str | None) -> AgeRestriction:
     if re.search(r"\b18\s*(\+|and over|& over|and up|& up)", lowered):
         return "18_plus"
     return "unknown"
+
+
+# Only as the start of a sentence, so "parking is free and open to all" doesn't count.
+_FREE_ENTRY = re.compile(r"(?:^|[.!?]\s+)free (?:and|&) open to (?:all|the public)\b", re.I)
 
 
 def _number(value: Any) -> float | None:
@@ -372,6 +383,8 @@ def events_from_jsonld(obj: dict[str, Any], read_from: str, tz: ZoneInfo) -> Par
     positive = [p for p in prices if p > 0]
 
     description = clean_text(obj.get("description"), 5000)
+    if not positive and _FREE_ENTRY.search(description or ""):
+        is_free = True
     performers = [
         n
         for n in (_name_of(p) for p in _as_list(obj.get("performer")))

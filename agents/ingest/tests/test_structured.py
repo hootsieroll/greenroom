@@ -3,11 +3,15 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from greenroom_ingest.structured import (
     age_from_text,
+    clean_text,
     doors_from_text,
     event_detail_links,
     events_from_ical,
+    events_from_jsonld,
     events_from_page_jsonld,
     ical_links,
     page_text_with_links,
@@ -174,3 +178,35 @@ def test_doors_must_come_shortly_before_the_show() -> None:
     assert doors_from_text(show, "Doors: 9 pm") is None  # after the show: a misread
     assert doors_from_text(show, "Doors: 11 am") is None  # hours earlier: something else
     assert doors_from_text(show, None) is None
+
+
+def test_text_that_was_escaped_twice_is_cleaned() -> None:
+    raw = r"<p>Jazz of the 1930\'s &amp; 40\'s by \"Queen Bee\" [&hellip;]</p>\n"
+    assert clean_text(raw, 500) == "Jazz of the 1930's & 40's by \"Queen Bee\" […]"
+    # A backslash that isn't an escape is left alone.
+    assert clean_text(r"Sets by \newman", 500) == r"Sets by \newman"
+
+
+@pytest.mark.parametrize(
+    ("description", "price", "free"),
+    [
+        ("Live music. Free and open to all ages (unless noted otherwise).", None, True),
+        ("Live music. Free and open to all ages (unless noted otherwise).", "15", False),
+        ("Parking is free and open to all.", None, False),
+        ("Come hear some jazz.", None, False),
+    ],
+)
+def test_free_entry_needs_a_plain_statement_and_no_price(
+    description: str, price: str | None, free: bool
+) -> None:
+    show: dict[str, object] = {
+        "@type": "Event",
+        "name": "A show",
+        "startDate": "2027-01-02T19:00:00-05:00",
+        "description": description,
+    }
+    if price is not None:
+        show["offers"] = {"price": price}
+    event = events_from_jsonld(show, "https://example.com", TZ)
+    assert event is not None
+    assert event.is_free is free
