@@ -3,6 +3,7 @@ import { AwsSolutionsChecks } from "cdk-nag";
 import { GreenroomApiStack } from "./api-stack.js";
 import { GreenroomCiStack } from "./ci-stack.js";
 import { GreenroomDataStack } from "./data-stack.js";
+import { GreenroomIngestStack } from "./ingest-stack.js";
 
 export const REGION = "us-east-1";
 export const BUDGET_EMAIL_CONTEXT_KEY = "budgetEmail";
@@ -33,7 +34,12 @@ export function resolveBudgetEmail(app: App, env: NodeJS.ProcessEnv): string {
 export function buildApp(
   app: App,
   options: BuildAppOptions = {},
-): { ci: GreenroomCiStack; data: GreenroomDataStack; api: GreenroomApiStack } {
+): {
+  ci: GreenroomCiStack;
+  data: GreenroomDataStack;
+  api: GreenroomApiStack;
+  ingest: GreenroomIngestStack;
+} {
   const env = options.env ?? process.env;
 
   const region = env.CDK_DEFAULT_REGION ?? REGION;
@@ -63,8 +69,15 @@ export function buildApp(
     data,
   });
 
+  const ingest = new GreenroomIngestStack(app, "GreenroomIngest", {
+    env: stackEnv,
+    description:
+      "Greenroom ingest: AgentCore Gateway (MCP tools), candidates queue + DLQ, ingest worker (ADR-001).",
+    data,
+  });
+
   Tags.of(app).add("project", "greenroom");
   Validations.of(app).addPlugins(new AwsSolutionsChecks(app, { verbose: true }));
 
-  return { ci, data, api };
+  return { ci, data, api, ingest };
 }

@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greenroom.dev/schema/v1/tools/record_source_fetch.input.schema.json",
+  "$comment": "Generated from the zod schemas in packages/contracts/src by `pnpm codegen`. Do not edit.",
+  "title": "RecordSourceFetchInput",
+  "description": "Record that a source was fetched, so get_sources(dueOnly) and the unchanged-content skip work on the next run. Safe to repeat.",
+  "type": "object",
+  "properties": {
+    "sourceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "SourceRecord.sourceId of the source fetched."
+    },
+    "ingestRunId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Ingest run that fetched the source."
+    },
+    "fetchedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+      "description": "When the agent fetched (or tried to fetch) the source."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "unchanged",
+        "failed"
+      ],
+      "title": "SourceFetchStatus",
+      "description": "How a fetch went: \"ok\" (fetched, content new or changed), \"unchanged\" (fetched, same content hash as last time, extraction skipped) or \"failed\" (could not fetch)."
+    },
+    "contentHash": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Hash of the fetched content, compared with SourceRecord.lastContentHash on the next run. Send it with \"ok\" and \"unchanged\"; ignored for \"failed\"."
+    },
+    "snapshotKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "description": "S3 key of the raw snapshot saved for this fetch, if one was saved."
+    },
+    "error": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Short reason the fetch failed, for \"failed\"."
+    }
+  },
+  "required": [
+    "sourceId",
+    "ingestRunId",
+    "fetchedAt",
+    "status"
+  ],
+  "additionalProperties": false
+}

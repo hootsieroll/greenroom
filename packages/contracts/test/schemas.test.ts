@@ -3,6 +3,7 @@ import {
   Event,
   EventCandidate,
   OffsetDateTime,
+  RecordSourceFetchInput,
   SCHEMA_VERSION,
   SubmitEventCandidatesInput,
 } from "../src/index.js";
@@ -57,5 +58,38 @@ describe("contract rules", () => {
     expect(SubmitEventCandidatesInput.safeParse({ ingestRunId: "r", candidates: [] }).success).toBe(
       false,
     );
+  });
+
+  describe("record_source_fetch input", () => {
+    const fetch = {
+      sourceId: "0190f6a8-1c2b-7d3e-8f40-123456789abc",
+      ingestRunId: "run-2027-01-15-a1b2",
+      fetchedAt: "2027-01-15T06:02:11Z",
+      status: "ok",
+      contentHash: "sha256:9f2c",
+      snapshotKey: "snapshots/2027-01-15/hollow-lantern/9f2c.html",
+    };
+
+    it.each([
+      ["an ok fetch", fetch],
+      ["an unchanged fetch", { ...fetch, status: "unchanged", snapshotKey: undefined }],
+      [
+        "a failed fetch",
+        { ...fetch, status: "failed", contentHash: undefined, error: "HTTP 503 from venue site" },
+      ],
+    ])("accepts %s", (_name, input) => {
+      expect(RecordSourceFetchInput.safeParse(input).error?.issues).toBeUndefined();
+    });
+
+    it.each([
+      ["an unknown status", { ...fetch, status: "skipped" }],
+      ["a naive fetchedAt", { ...fetch, fetchedAt: "2027-01-15T06:02:11" }],
+      ["a missing ingestRunId", { ...fetch, ingestRunId: undefined }],
+      ["a too-long contentHash", { ...fetch, contentHash: "x".repeat(129) }],
+      ["an empty contentHash", { ...fetch, contentHash: "" }],
+      ["an unknown key", { ...fetch, httpStatus: 200 }],
+    ])("rejects %s", (_name, input) => {
+      expect(RecordSourceFetchInput.safeParse(input).success).toBe(false);
+    });
   });
 });
