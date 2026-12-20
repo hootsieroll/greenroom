@@ -8,12 +8,15 @@ from .get_sources_input import GetSourcesInput
 from .get_sources_output import GetSourcesOutput
 from .lookup_events_input import LookupEventsInput
 from .lookup_events_output import LookupEventsOutput
+from .record_source_fetch_input import RecordSourceFetchInput
+from .record_source_fetch_output import RecordSourceFetchOutput
 from .submit_event_candidates_input import SubmitEventCandidatesInput
 from .submit_event_candidates_output import SubmitEventCandidatesOutput
 
 TOOLS: dict[str, tuple[type[BaseModel], type[BaseModel]]] = {
     "get_sources": (GetSourcesInput, GetSourcesOutput),
     "lookup_events": (LookupEventsInput, LookupEventsOutput),
+    "record_source_fetch": (RecordSourceFetchInput, RecordSourceFetchOutput),
     "submit_event_candidates": (SubmitEventCandidatesInput, SubmitEventCandidatesOutput),
 }
 
@@ -22,6 +25,8 @@ __all__ = [
     "GetSourcesOutput",
     "LookupEventsInput",
     "LookupEventsOutput",
+    "RecordSourceFetchInput",
+    "RecordSourceFetchOutput",
     "SubmitEventCandidatesInput",
     "SubmitEventCandidatesOutput",
     "TOOLS",

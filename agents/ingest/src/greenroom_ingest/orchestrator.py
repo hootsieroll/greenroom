@@ -21,13 +21,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
-from greenroom_ingest.contracts.tools import GetSourcesInput
+from greenroom_ingest.contracts.tools import GetSourcesInput, RecordSourceFetchInput
 from greenroom_ingest.contracts.tools.get_sources_output import SourceRecord
-from greenroom_ingest.provisional import FetchStatus, RecordSourceFetchInput
 from greenroom_ingest.tools_client import IngestTools
 from greenroom_ingest.venue_site import SourceResult
 
 RoutingMode = Literal["table", "agent"]
+FetchStatus = Literal["ok", "unchanged", "failed"]  # RecordSourceFetchInput.status
 
 
 class Specialist(Protocol):

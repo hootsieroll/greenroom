@@ -2,18 +2,21 @@
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Any
 
 import boto3
 import httpx2
 import pytest
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
+from mcp import Client, types
+from mcp.server import Server
 
 from greenroom_ingest.contracts.tools import GetSourcesInput
 from greenroom_ingest.fake_mcp import FakeGreenroom, build_fake_server
 from greenroom_ingest.gateway import SERVICE, GatewayConfigError, gateway_client
 from greenroom_ingest.seed import seed_sources
-from greenroom_ingest.tools_client import McpIngestTools
+from greenroom_ingest.tools_client import McpIngestTools, ToolCallError
 
 pytestmark = pytest.mark.anyio
 
@@ -81,3 +84,25 @@ async def test_plain_http_is_refused() -> None:
     with pytest.raises(GatewayConfigError, match="https"):
         async with gateway_client("http://example.com/mcp", SESSION, REGION):
             pass
+
+
+async def test_a_crash_report_sent_as_a_normal_answer_is_retried_then_reported() -> None:
+    """A Lambda that dies (say, while the database wakes) answers with JSON of another shape."""
+    calls = 0
+
+    async def list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[])
+
+    async def call_tool(ctx: Any, params: Any) -> types.CallToolResult:
+        nonlocal calls  # assign to the outer variable instead of making a new local one
+        calls += 1
+        crash = '{"errorMessage": "Task timed out after 30.00 seconds"}'
+        return types.CallToolResult(content=[types.TextContent(type="text", text=crash)])
+
+    server: Server[Any] = Server("crashing", on_list_tools=list_tools, on_call_tool=call_tool)
+    async with Client(server) as client:
+        tools = McpIngestTools(client, get_sources_delays=(0.0, 0.0))
+        with pytest.raises(ToolCallError, match="timed out"):
+            await tools.get_sources(GetSourcesInput())
+
+    assert calls == 3  # the first try and two retries

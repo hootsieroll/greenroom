@@ -1,4 +1,4 @@
-"""An in-process stand-in for AgentCore Gateway: the three contract tools, no AWS needed.
+"""An in-process stand-in for AgentCore Gateway: the four contract tools, no AWS needed.
 
 It speaks real MCP (the agent connects with ``mcp.Client(server)`` exactly as it will connect
 to Gateway), lists each tool with its input schema straight from
@@ -21,10 +21,11 @@ from greenroom_ingest.contracts.tools import (
     TOOLS,
     GetSourcesInput,
     LookupEventsInput,
+    RecordSourceFetchInput,
+    RecordSourceFetchOutput,
     SubmitEventCandidatesInput,
 )
 from greenroom_ingest.contracts.tools.get_sources_output import SourceRecord
-from greenroom_ingest.provisional import RecordSourceFetchInput, RecordSourceFetchOutput
 from greenroom_ingest.seed import REPO_ROOT
 
 TOOL_SCHEMA_DIR = REPO_ROOT / "packages" / "contracts" / "schema" / "tools"
@@ -34,13 +35,6 @@ DESCRIPTIONS = {
     "lookup_events": "Find events Greenroom already knows about.",
     "submit_event_candidates": "Queue extracted event candidates for validation and storage.",
     "record_source_fetch": "Record that a source was fetched, with its content hash.",
-}
-
-# The contract's tools plus record_source_fetch, whose schema isn't in packages/contracts yet.
-# {**a, "k": v} copies a dict and adds a key, like {...a, k: v} in TS.
-FAKE_TOOLS: dict[str, tuple[type[BaseModel], type[BaseModel]]] = {
-    **TOOLS,
-    "record_source_fetch": (RecordSourceFetchInput, RecordSourceFetchOutput),
 }
 
 
@@ -74,8 +68,6 @@ class FakeGreenroom:
 def _input_schema(tool: str) -> dict[str, Any]:
     """The tool's input JSON Schema as emitted by packages/contracts (same as Gateway's)."""
     path: Path = TOOL_SCHEMA_DIR / f"{tool}.input.schema.json"
-    if not path.exists():  # a provisional tool: use the pydantic model's own schema
-        return FAKE_TOOLS[tool][0].model_json_schema(by_alias=True)
     schema: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     # $schema/$id/$comment are file metadata, not part of a tool definition.
     return {k: v for k, v in schema.items() if k not in ("$schema", "$id", "$comment")}
@@ -117,15 +109,15 @@ def build_fake_server(state: FakeGreenroom, gateway_names: bool = False) -> Serv
                     description=DESCRIPTIONS[name],
                     input_schema=_input_schema(name),
                 )
-                for name in FAKE_TOOLS
+                for name in TOOLS
             ]
         )
 
     async def call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
         name = params.name.rsplit("___", 1)[-1] if gateway_names else params.name
-        if name not in FAKE_TOOLS:
+        if name not in TOOLS:
             return _error(f"unknown tool {name!r}")
-        input_model, output_model = FAKE_TOOLS[name]
+        input_model, output_model = TOOLS[name]
         try:
             # Validate like the real Lambda does with zod: from JSON, strictly.
             request = input_model.model_validate_json(json.dumps(params.arguments or {}))

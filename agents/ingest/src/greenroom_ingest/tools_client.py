@@ -1,8 +1,5 @@
 """The agent's only door to Greenroom: the MCP tools from the contract.
 
-``record_source_fetch`` uses hand-written models from ``provisional.py`` until its schema is
-merged into packages/contracts.
-
 ``IngestTools`` is what the orchestrator and specialists depend on. ``McpIngestTools``
 implements it over any MCP connection: the in-process fake server for local runs
 (``fake_mcp.py``), or AgentCore Gateway once the agent is deployed. Inputs are validated
@@ -14,17 +11,18 @@ import json
 from typing import Any, Protocol, TypeVar
 
 from mcp import Client
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from greenroom_ingest.contracts.tools import (
     GetSourcesInput,
     GetSourcesOutput,
     LookupEventsInput,
     LookupEventsOutput,
+    RecordSourceFetchInput,
+    RecordSourceFetchOutput,
     SubmitEventCandidatesInput,
     SubmitEventCandidatesOutput,
 )
-from greenroom_ingest.provisional import RecordSourceFetchInput, RecordSourceFetchOutput
 
 
 class ToolCallError(Exception):
@@ -103,4 +101,8 @@ class McpIngestTools:
             raise ToolCallError(f"{name} failed: {text or 'no details'}")
         # Prefer structured content; fall back to the JSON text block.
         raw = json.dumps(result.structured_content) if result.structured_content else text
-        return output.model_validate_json(raw)
+        try:
+            return output.model_validate_json(raw)
+        except ValidationError as error:
+            # Such as a Lambda's crash report passed on as if it were a normal answer.
+            raise ToolCallError(f"{name} gave an unexpected answer: {text[:300]}") from error
