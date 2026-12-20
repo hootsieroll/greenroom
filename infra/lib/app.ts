@@ -52,11 +52,13 @@ export function buildApp(
   // never written in the repo. Without credentials the stack is env-agnostic.
   const stackEnv = { account: env.CDK_DEFAULT_ACCOUNT || undefined, region };
 
+  const budgetEmail = resolveBudgetEmail(app, env);
+
   const ci = new GreenroomCiStack(app, "GreenroomCi", {
     env: stackEnv,
     description:
       "Greenroom CI: GitHub OIDC provider, deploy and PR roles, monthly budget (ADR-001).",
-    budgetEmail: resolveBudgetEmail(app, env),
+    budgetEmail,
   });
 
   const data = new GreenroomDataStack(app, "GreenroomData", {
@@ -74,8 +76,9 @@ export function buildApp(
   const ingest = new GreenroomIngestStack(app, "GreenroomIngest", {
     env: stackEnv,
     description:
-      "Greenroom ingest: AgentCore Gateway (MCP tools), candidates queue + DLQ, ingest worker (ADR-001).",
+      "Greenroom ingest: AgentCore Gateway (MCP tools), candidates queue + DLQ, ingest worker, alarms (ADR-001).",
     data,
+    alertEmail: budgetEmail,
   });
 
   const ingestRunner = new GreenroomIngestRunnerStack(app, "GreenroomIngestRunner", {

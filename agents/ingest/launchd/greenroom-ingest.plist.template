@@ -1,29 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- A template, not installed by anything. docs/running-on-the-mini.md says how to fill in the
-     __NAMES__ and load it. Nothing in here is secret: the AWS key stays in the Keychain. -->
+<!-- A template. launchd/install.sh fills in the __NAMES__ and loads it (see
+     docs/running-on-the-mini.md). Nothing in here is secret: the AWS key stays in the Keychain. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
   <string>dev.greenroom.ingest</string>
 
-  <!-- caffeinate -i keeps the mini from sleeping in the middle of a pass. -->
+  <!-- caffeinate -i keeps the mini from sleeping in the middle of a pass. run-daily.sh
+       fast-forwards the clone to origin/main, then runs greenroom_ingest.daily. -->
   <key>ProgramArguments</key>
   <array>
     <string>/usr/bin/caffeinate</string>
     <string>-i</string>
-    <string>__CHECKOUT__/agents/ingest/.venv/bin/python</string>
-    <string>-m</string>
-    <string>greenroom_ingest.daily</string>
+    <string>/bin/bash</string>
+    <string>__CLONE__/agents/ingest/launchd/run-daily.sh</string>
     <string>--profile</string>
     <string>greenroom-ingest</string>
   </array>
   <key>WorkingDirectory</key>
-  <string>__CHECKOUT__/agents/ingest</string>
+  <string>__CLONE__/agents/ingest</string>
 
-  <!-- This job only. The extractor's default in the code is still Bedrock. -->
+  <!-- This job only. The extractor's default in the code is still Bedrock. launchd's own PATH
+       is minimal, so it is set here: uv's folder, then the system's. -->
   <key>EnvironmentVariables</key>
   <dict>
+    <key>PATH</key>
+    <string>__PATH__</string>
     <key>GREENROOM_EXTRACTOR</key>
     <string>schematron</string>
     <key>GREENROOM_GATEWAY_URL</key>
@@ -47,10 +50,11 @@
     <dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>0</integer></dict>
   </array>
 
-  <!-- Only for trouble before the job's own log opens. Each pass logs to run-<time>.log here. -->
+  <!-- The clone update and anything before the job's own log opens. Each pass logs to
+       run-<time>.log in the same folder. -->
   <key>StandardOutPath</key>
-  <string>__HOME__/Library/Logs/greenroom-ingest.launchd.log</string>
+  <string>__HOME__/Library/Logs/greenroom/launchd.log</string>
   <key>StandardErrorPath</key>
-  <string>__HOME__/Library/Logs/greenroom-ingest.launchd.log</string>
+  <string>__HOME__/Library/Logs/greenroom/launchd.log</string>
 </dict>
 </plist>

@@ -248,8 +248,12 @@ While Bedrock is closed, the daily pass will run on the mini
 step needs. Rehearse it without AWS:
 
 ```bash
-uv run python -m greenroom_ingest.daily --dry-run   # logs: ~/Library/Logs/greenroom-ingest/dry-run
+uv run python -m greenroom_ingest.daily --dry-run   # logs: ~/Library/Logs/greenroom/dry-run
 ```
+
+`launchd/` has the job: the plist template, `run-daily.sh` (what launchd starts: fast-forwards
+the service clone to `origin/main`, then runs `greenroom_ingest.daily`), and `install.sh` /
+`uninstall.sh`, both with `--dry-run`.
 
 ## Deploying to AgentCore Runtime (later, once Bedrock is open)
 

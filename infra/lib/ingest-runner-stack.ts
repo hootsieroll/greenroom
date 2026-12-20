@@ -2,6 +2,7 @@ import { CfnOutput, Fn, Stack, Validations, type StackProps } from "aws-cdk-lib"
 import { Effect, Policy, PolicyStatement, User } from "aws-cdk-lib/aws-iam";
 import type { Construct } from "constructs";
 import { SNAPSHOTS_PREFIX, type GreenroomDataStack } from "./data-stack.js";
+import { INGEST_METRIC_NAMESPACE } from "./ingest-alerts.js";
 import type { GreenroomIngestStack } from "./ingest-stack.js";
 
 export const RUNNER_USER_NAME = "greenroom-ingest-runner";
@@ -15,8 +16,9 @@ export interface GreenroomIngestRunnerStackProps extends StackProps {
  * The identity of the daily ingest job on the Mac mini (docs/running-on-the-mini.md).
  *
  * An IAM user, because the job runs outside AWS with nobody there to sign in. It may call
- * the ingest tools and keep page snapshots, nothing else. Its access key is created by hand
- * and never here: a key made by CDK would end up in CloudFormation.
+ * the ingest tools, keep page snapshots and report a successful pass, nothing else. Its
+ * access key is created by hand and never here: a key made by CDK would end up in
+ * CloudFormation.
  *
  * Temporary: delete this stack when ingestion moves to Bedrock (ADR-011).
  */
@@ -57,6 +59,15 @@ export class GreenroomIngestRunnerStack extends Stack {
           actions: ["s3:ListBucket"],
           resources: [bucketArn],
         }),
+        // The "last pass succeeded" heartbeat the alarm watches. PutMetricData can't be
+        // limited by resource, only by namespace.
+        new PolicyStatement({
+          sid: "ReportSuccessfulPasses",
+          effect: Effect.ALLOW,
+          actions: ["cloudwatch:PutMetricData"],
+          resources: ["*"],
+          conditions: { StringEquals: { "cloudwatch:namespace": INGEST_METRIC_NAMESPACE } },
+        }),
       ],
     });
 
@@ -69,6 +80,10 @@ export class GreenroomIngestRunnerStack extends Stack {
         `/${SNAPSHOTS_PREFIX}*]`,
       reason:
         "Snapshot names are content hashes, so they can't be listed here; only the snapshots/ prefix is covered.",
+    });
+    Validations.of(policy).acknowledge({
+      id: "AwsSolutions-IAM5[Resource::*]",
+      reason: `cloudwatch:PutMetricData has no resource type; a condition limits it to the ${INGEST_METRIC_NAMESPACE} namespace.`,
     });
   }
 }

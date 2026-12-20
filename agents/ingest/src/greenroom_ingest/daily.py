@@ -8,7 +8,12 @@ day: later ones see that and stop. So a reboot, a power cut or a failed pass cos
 not a day, with no retry logic beyond "try again at the next start".
 
 Each run: already done today? → wake Ollama → run greenroom-ingest → log → tell the user if it
-failed. The pass runs as a separate process, so a crash or a hang in it can't stop the report.
+failed, or tell CloudWatch if it worked. The pass runs as a separate process, so a crash or a
+hang in it can't stop the report.
+
+The email when something breaks comes from AWS, not from here: an alarm goes off when no
+"pass succeeded" metric has arrived for 30 hours (infra/lib/ingest-alerts.ts). Waiting for good
+news also catches the failures this program can't report, such as the mini being switched off.
 """
 
 import argparse
@@ -20,15 +25,20 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any, cast
 
+import boto3
 import httpx
 
 from greenroom_ingest.config import Settings, settings_from_env
 
-STATE_DIR = Path.home() / "Library" / "Logs" / "greenroom-ingest"
+STATE_DIR = Path.home() / "Library" / "Logs" / "greenroom"
 KEEP_LOGS = timedelta(days=30)
 PASS_TIMEOUT_SECONDS = 60 * 60  # a normal pass takes about 15 minutes
 OLLAMA_WAIT_SECONDS = 90
+# Must match infra/lib/ingest-alerts.ts, which alarms on this metric.
+METRIC_NAMESPACE = "Greenroom/Ingest"
+PASS_SUCCEEDED_METRIC = "PassSucceeded"
 
 
 @dataclass
@@ -98,6 +108,27 @@ def notify(message: str) -> None:
     )
 
 
+def report_success(profile: str, region: str) -> str | None:
+    """Tell CloudWatch a pass succeeded. Returns what went wrong, or None.
+
+    The runner's IAM policy allows PutMetricData only in this one namespace.
+    """
+    try:
+        session = boto3.Session(profile_name=profile, region_name=region)
+        # Only the S3 type stubs are installed (see cli.py), so pyright can't know this
+        # client's methods. cast() (≈ `as any` in TS) turns checking off for this one call.
+        cloudwatch = cast("Any", session.client("cloudwatch"))  # pyright: ignore[reportUnknownMemberType]
+        cloudwatch.put_metric_data(
+            Namespace=METRIC_NAMESPACE,
+            MetricData=[{"MetricName": PASS_SUCCEEDED_METRIC, "Value": 1, "Unit": "Count"}],
+        )
+    # Any error at all (no network, a refused key): a pass that worked still worked. Missing
+    # reports set the alarm off after 30 hours, which is the right outcome if it keeps failing.
+    except Exception as error:
+        return f"couldn't report the success to CloudWatch: {type(error).__name__}: {error}"
+    return None
+
+
 # --------------------------------------------------------------------------------- the run
 
 
@@ -127,8 +158,12 @@ def run_daily(
     wake: Callable[[Settings], str | None] = wake_ollama,
     run: Callable[[list[str], Path], str | None] = run_pass,
     tell: Callable[[str], None] = notify,
+    report: Callable[[], str | None] | None = None,
 ) -> int:
-    """One start of the job. The last three parameters are swapped for fakes in tests."""
+    """One start of the job. The last four parameters are swapped for fakes in tests.
+
+    ``report`` tells CloudWatch about a success; None (a dry run) tells nobody.
+    """
     folder.mkdir(parents=True, exist_ok=True)
     state = read_state(folder)
     today = now.date().isoformat()
@@ -145,13 +180,17 @@ def run_daily(
     problem = "; ".join(p for p in (ollama, problem) if p) or None
 
     state.last_attempt, state.last_problem = now.isoformat(timespec="seconds"), problem
+    reported = None
     if problem is None:
         state.last_success = today
+        reported = report() if report else None  # ≈ `report ? report() : null`
     elif state.notified_on != today:  # once a day, however often it is retried
         tell(problem)
         state.notified_on = today
     write_state(folder, state)
     with log.open("a") as output:
+        if reported:
+            output.write(f"warning: {reported}\n")
         output.write(f"result: {problem or 'ok'}\n")
     return 1 if problem else 0
 
@@ -169,7 +208,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("a real run needs --profile and GREENROOM_GATEWAY_URL (or use --dry-run)")
     arguments = ["--dry-run"] if args.dry_run else ["--profile", args.profile]
     folder = STATE_DIR / "dry-run" if args.dry_run else STATE_DIR
-    return run_daily(settings, folder, datetime.now().astimezone(), arguments, args.force)
+    # A lambda is a one-line nameless function (≈ an arrow function), so the profile and region
+    # are fixed now and the call happens later, only after a successful pass.
+    report = None if args.dry_run else lambda: report_success(args.profile, settings.region)
+    now = datetime.now().astimezone()
+    return run_daily(settings, folder, now, arguments, args.force, report=report)
 
 
 if __name__ == "__main__":

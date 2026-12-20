@@ -8,7 +8,7 @@ AWS CDK app (TypeScript), workspace package `@greenroom/infra`. One stack per co
 | `GreenroomCi`           | GitHub OIDC provider, deploy and PR roles, $25/month budget           | written |
 | `GreenroomData`         | Isolated VPC (no NAT/IGW), Aurora PostgreSQL Serverless v2, S3 bucket | written |
 | `GreenroomApi`          | NestJS REST Lambda in the VPC, HTTP API (public MCP later)            | written |
-| `GreenroomIngest`       | AgentCore Gateway + 4 MCP tool Lambdas, SQS + DLQ, ingest worker      | written |
+| `GreenroomIngest`       | AgentCore Gateway + 4 MCP tool Lambdas, SQS + DLQ, worker, 2 alarms   | written |
 | `GreenroomIngestRunner` | Limited IAM user for the daily job on the Mac mini                    | written |
 | `Agent`                 | ECR image, AgentCore Runtime, EventBridge Scheduler                   | later   |
 | `Web`                   | Next.js hosting (ADR-004)                                             | later   |
@@ -195,19 +195,32 @@ Python agents call, and what turns their candidates into events. Code in
     NAT or endpoint); may only `sqs:SendMessage` to the candidates queue.
 - **`CandidatesQueue`** (4-day retention, 12-minute visibility timeout = 6 × the worker
   timeout) with **`CandidatesDlq`** (14 days) after 3 receives. Both SQS-managed SSE and
-  TLS-only. No alarms yet (Observability stack).
+  TLS-only.
 - **`IngestWorkerFunction`**: 1024 MB, 2 min, in the VPC like the readers. SQS event source:
   batches of 5, partial batch failures (`ReportBatchItemFailures`), at most 2 concurrent
   instances (the lowest Lambda allows) to bound database connections. It needs no SQS access
   from inside the VPC: the Lambda service polls the queue.
 - JSON logs, 30 days, for all five functions.
-- Outputs: `GatewayUrl`, `GatewayArn`, `CandidatesQueueUrl`, `CandidatesDlqUrl`.
+- **Alarms** (`lib/ingest-alerts.ts`), emailing the budget address (`GREENROOM_BUDGET_EMAIL`)
+  through one TLS-only SNS topic, on ALARM and again on OK:
+  - `greenroom-ingest-no-successful-pass`: no `Greenroom/Ingest` `PassSucceeded` metric for
+    30 hours (30 one-hour periods, missing data counts as breaching). The daily job on the
+    mini sends the metric after each good pass, so silence means something broke, whatever
+    it was. It goes off minutes after the first deploy, before any pass has reported.
+  - `greenroom-ingest-dead-letters`: any message visible in `CandidatesDlq` (5-minute max).
+  - AWS emails a confirmation link first; nothing is delivered until it is clicked.
+- Outputs: `GatewayUrl`, `GatewayArn`, `CandidatesQueueUrl`, `CandidatesDlqUrl`,
+  `AlertsTopicArn`.
 - cdk-nag: L1 and IAM4 (the AWS managed Lambda execution policies) per function as in
   `GreenroomApi`; SQS3 on the DLQ (it is the DLQ); IAM5 for `<function-arn>:*` on each tool
   Lambda in the Gateway role (CDK's `grantInvoke` covers versions and aliases), one finding ID
-  per function.
+  per function; SNS2 on the alert topic (no KMS: CloudWatch can't publish to a topic encrypted
+  with the AWS managed key, and a customer managed key costs $1/month).
 
-Cost: at a daily run, Lambda and SQS stay in the free tier; Gateway is billed per MCP call
+Cost: the two standard alarms, one custom metric, a few `PutMetricData` calls a day and the
+occasional email are all inside the CloudWatch and SNS free tiers (10 alarms, 10 metrics, 1,000
+emails a month); past them it would be $0.10 per alarm and $0.30 for the metric a month. At a
+daily run, Lambda and SQS stay in the free tier; Gateway is billed per MCP call
 (a few hundred calls a day is cents a month, estimate to be replaced by the cost report). Each
 worker or reader invocation may wake Aurora (see `GreenroomData` cost).
 
@@ -215,12 +228,14 @@ worker or reader invocation may wake Aurora (see `GreenroomData` cost).
 
 The IAM user `greenroom-ingest-runner`, for the daily ingest job on the Mac mini
 ([plan](../docs/running-on-the-mini.md#aws-credentials-for-the-job)). It may call the Gateway's
-tools, read and write `snapshots/` in the artifacts bucket, and list that bucket. It has no
+tools, read and write `snapshots/` in the artifacts bucket, list that bucket, and send
+CloudWatch metrics in the `Greenroom/Ingest` namespace only (the success heartbeat). It has no
 console password, and its access key is made by hand so the key never reaches CloudFormation.
 It reads the other stacks' existing outputs with `Fn::GetStackOutput`, so it changes nothing in
 them. Delete the access key before deleting the stack: IAM won't delete a user that has one.
 
-cdk-nag: one IAM5 finding, for the `snapshots/*` wildcard. Cost: $0.
+cdk-nag: two IAM5 findings, for the `snapshots/*` wildcard and for `PutMetricData`, which has
+no resource type (a namespace condition limits it). Cost: $0.
 
 ## Scripts
 

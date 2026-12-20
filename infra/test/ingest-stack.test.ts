@@ -5,6 +5,11 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../lib/app.js";
 import { APP_DB_USER } from "../lib/data-stack.js";
 import {
+  INGEST_METRIC_NAMESPACE,
+  NO_SUCCESS_ALARM_HOURS,
+  PASS_SUCCEEDED_METRIC,
+} from "../lib/ingest-alerts.js";
+import {
   GATEWAY_NAME,
   MAX_RECEIVE_COUNT,
   TOOLS,
@@ -171,6 +176,72 @@ describe("GreenroomIngest", () => {
     const groups = resources("AWS::Logs::LogGroup");
     expect(groups).toHaveLength(5);
     for (const [, g] of groups) expect(g.Properties.RetentionInDays).toBe(30);
+  });
+});
+
+describe("GreenroomIngest alarms", () => {
+  const topicId = template.getResourceId("AWS::SNS::Topic");
+  const alarms = resources("AWS::CloudWatch::Alarm");
+
+  it("emails the budget address through one TLS-only topic", () => {
+    expect(resources("AWS::SNS::Topic")).toHaveLength(1);
+    template.resourceCountIs("AWS::SNS::Subscription", 1);
+    template.hasResourceProperties("AWS::SNS::Subscription", {
+      Protocol: "email",
+      Endpoint: ENV.GREENROOM_BUDGET_EMAIL,
+      TopicArn: { Ref: topicId },
+    });
+    template.hasResourceProperties("AWS::SNS::TopicPolicy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Effect: "Deny",
+            Condition: { Bool: { "aws:SecureTransport": "false" } },
+          }),
+        ]),
+      },
+    });
+  });
+
+  it("has two standard-resolution alarms, both emailing on ALARM and on OK", () => {
+    expect(alarms).toHaveLength(2); // the free tier covers 10
+    for (const [, alarm] of alarms) {
+      expect(alarm.Properties.AlarmActions).toEqual([{ Ref: topicId }]);
+      expect(alarm.Properties.OKActions).toEqual([{ Ref: topicId }]);
+      expect(alarm.Properties.Period as number).toBeGreaterThanOrEqual(60);
+    }
+  });
+
+  it("alarms after 30 hours with no successful pass, counting silence as failure", () => {
+    template.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      AlarmName: "greenroom-ingest-no-successful-pass",
+      Namespace: INGEST_METRIC_NAMESPACE,
+      MetricName: PASS_SUCCEEDED_METRIC,
+      Statistic: "Sum",
+      Period: 3600,
+      EvaluationPeriods: NO_SUCCESS_ALARM_HOURS,
+      DatapointsToAlarm: NO_SUCCESS_ALARM_HOURS,
+      Threshold: 1,
+      ComparisonOperator: "LessThanThreshold",
+      TreatMissingData: "breaching",
+    });
+    expect(NO_SUCCESS_ALARM_HOURS).toBe(30);
+    // CloudWatch's limit for alarms with periods of an hour or more: 7 days in all.
+    expect(NO_SUCCESS_ALARM_HOURS * 3600).toBeLessThanOrEqual(7 * 24 * 3600);
+  });
+
+  it("alarms on any message in the dead-letter queue", () => {
+    const dlqId = resources("AWS::SQS::Queue").find(([id]) => id.startsWith("CandidatesDlq"))?.[0];
+    template.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      AlarmName: "greenroom-ingest-dead-letters",
+      Namespace: "AWS/SQS",
+      MetricName: "ApproximateNumberOfMessagesVisible",
+      Dimensions: [{ Name: "QueueName", Value: { "Fn::GetAtt": [dlqId, "QueueName"] } }],
+      Statistic: "Maximum",
+      Threshold: 1,
+      ComparisonOperator: "GreaterThanOrEqualToThreshold",
+      TreatMissingData: "notBreaching",
+    });
   });
 });
 
