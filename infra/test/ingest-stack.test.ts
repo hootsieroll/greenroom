@@ -155,13 +155,16 @@ describe("GreenroomIngest", () => {
   });
 
   it("lets the Gateway invoke the tool Lambdas and nothing else", () => {
-    const [, policy] = resources("AWS::IAM::Policy").find(([id]) =>
+    const [policyId, policy] = resources("AWS::IAM::Policy").find(([id]) =>
       id.startsWith("ToolsGatewayServiceRole"),
     ) as [string, Resource];
     const statements = (policy.Properties.PolicyDocument as { Statement: { Action: string }[] })
       .Statement;
     expect(statements.map((s) => s.Action)).toEqual(["lambda:InvokeFunction"]);
     expect(JSON.stringify(statements)).not.toContain("IngestWorkerFunction");
+    for (const [, target] of resources("AWS::BedrockAgentCore::GatewayTarget")) {
+      expect(target.DependsOn).toContain(policyId); // permission first, then the target
+    }
   });
 
   it("keeps every log group for 30 days", () => {

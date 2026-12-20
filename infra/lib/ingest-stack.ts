@@ -226,12 +226,14 @@ export class GreenroomIngestStack extends Stack {
       exceptionLevel: GatewayExceptionLevel.DEBUG,
     });
     for (const [tool, bundle] of Object.entries(TOOLS) as [ToolName, string][]) {
-      this.gateway.addLambdaTarget(`${bundle}-target`, {
+      const target = this.gateway.addLambdaTarget(`${bundle}-target`, {
         gatewayTargetName: bundle,
         description: toolDefinition(tool).description.slice(0, 200),
         lambdaFunction: this.tools[tool],
         toolSchema: ToolSchema.fromInline([toolDefinition(tool)]),
       });
+      // CDK doesn't order these itself: the role must be allowed to invoke the Lambda first.
+      target.node.addDependency(this.gateway.role);
     }
 
     new CfnOutput(this, "GatewayUrl", {
