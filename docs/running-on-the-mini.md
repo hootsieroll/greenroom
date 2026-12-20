@@ -1,8 +1,8 @@
 # Running ingestion on the mini
 
 The plan for running the daily ingest pass on the Mac mini while Bedrock is closed to this
-account ([ADR-011](adr/0011-swappable-extractors.md)). Written 2026-12-12. **Nothing here is
-installed, deployed or created yet.**
+account ([ADR-011](adr/0011-swappable-extractors.md)). Written 2026-12-12, updated 2026-12-20.
+Steps 1 and 2 are done. **Step 3 is prepared but not deployed, and nothing is installed on the mini.**
 
 ```
 Mac mini                                        AWS (us-east-1)
@@ -15,20 +15,21 @@ launchd ─▶ greenroom_ingest.daily               AgentCore Gateway ─▶ 4 t
 
 ## What exists and what is missing
 
-Deployment status comes from the GitHub Actions history and the code. **The AWS account itself was
-not checked**, so treat "deployed" as "its deploy job succeeded on 2026-12-08".
+Checked against the account, read-only: on 2026-12-12 (the stacks and the live API) and on
+2026-12-20 (`cdk diff`).
 
 | Piece | State | Where |
 | --- | --- | --- |
 | CI roles and budget (`GreenroomCi`) | deployed | `main` |
 | VPC, Aurora, artifacts bucket (`GreenroomData`) | deployed | `main` |
 | REST API (`GreenroomApi`) | deployed | `main` |
-| Database tables, `greenroom_app` user, venue and source seed | **unchecked**: these are applied by hand, not by the deploy | `packages/db` |
-| Gateway, 4 tools, queue, dead-letter queue, worker (`GreenroomIngest`) | **not deployed** | only on `claude/ingest-worker-f747aa` |
-| Ingest agent | not on `main` | `claude/ingest-agent-b7d373`, included in this branch |
-| Schematron extractor | not on `main` | this branch |
-| Gateway client (`gateway.py`) | built, tested over HTTP against the fake server, **never run against the real Gateway** | this branch |
-| Daily wrapper and launchd template | built, not installed. A dry run of the wrapper passed on 2026-12-12 (125 events, under 3 minutes; both model venues were unchanged that day, so they were skipped) | this branch |
+| Database tables, `greenroom_app` user, venue seed | in place: the live API returns all 9 venues (and no events yet) | `packages/db` |
+| Source seed | **not checked directly**. It is in the same SQL as the venues, which `packages/db/README.md` says was run on 2026-12-07, so it is probably there. Step 6 shows it | `packages/db` |
+| Gateway, 4 tools, queue, dead-letter queue, worker (`GreenroomIngest`) | **not deployed** | `claude/ingest-deploy` |
+| Ingest agent | on `main` | `agents/ingest` |
+| Schematron extractor | on `main` | `agents/ingest` |
+| Gateway client (`gateway.py`) | built, tested over HTTP against the fake server and the real tool code (step 3), **never run against the real Gateway** | `agents/ingest` |
+| Daily wrapper and launchd template | built, not installed. A dry run of the wrapper passed on 2026-12-12 (125 events, under 3 minutes; both model venues were unchanged that day, so they were skipped) | `agents/ingest` |
 | AWS identity for the job | missing | step 4 |
 | Email when a pass fails | missing | step 8 |
 
@@ -152,17 +153,25 @@ never falls back to another identity.
 
 🔑 marks a step that needs the user's go-ahead.
 
-1. 🔑 **Check the account, read-only,** after signing in to the `greenroom` profile: the stacks are
-   there, the tables exist, `greenroom_app` exists, the sources are seeded. Fix what's missing,
-   asking again before each change.
-2. 🔑 **Merge the ingest agent and this branch to `main` and push.** They touch only
-   `agents/ingest` and `docs`, so the infra deploy doesn't run.
-3. 🔑 **Merge `claude/ingest-worker-f747aa` and push. This deploys `GreenroomIngest`:** a push to
+1. ✅ **Check the account, read-only.** Done 2026-12-12, except for the source seed (table above).
+2. ✅ **Merge the ingest agent and the Schematron extractor to `main` and push.** Done (`33d963e`).
+3. 🔑 **Merge `claude/ingest-deploy` to `main` and push. This deploys `GreenroomIngest`:** a push to
    `main` that touches `infra/`, `apps/api/`, `packages/contracts/`, `packages/db/` or the lockfile
-   deploys every stack with no further question. Before pushing,
-   run `pnpm codegen`, switch `provisional.py`'s imports to the generated models and run all the
-   tests. Expected cost: cents a month for Gateway, Lambda and SQS. Aurora is the part to watch,
-   since each pass wakes it: about $0.06–0.12 for each hour it is awake.
+   deploys every stack with no further question. Prepared on 2026-12-20:
+
+   - **What changes** (`cdk diff --method=template`, which only reads): `GreenroomIngest` is new
+     (the Gateway with 4 targets, 5 Lambdas, the queue and its dead-letter queue, and their roles
+     and logs). The live API's Lambda gets new code, including the fix for the error on the first
+     request after a quiet spell. `GreenroomData` and `GreenroomCi` don't change.
+   - **Who can reach it:** the Gateway's address is on the internet, but it answers only signed
+     requests from identities in this account that IAM allows. Nothing else new is public.
+   - **Cost:** cents a month for Gateway, Lambda, SQS and logs. Aurora is the part to watch, since
+     each pass wakes it: $0.06–0.12 for each hour awake, so about $1–4 a month for one pass a day.
+   - **Checked:** the Python client, the Gateway tool schemas from the CDK template, the built tool
+     Lambdas, the worker and a real PostgreSQL, run together on the mini. Only AWS's own parts
+     were stand-ins: the Gateway, SQS and Aurora.
+   - **Known gap:** nothing raises an alarm when a message lands in the dead-letter queue until
+     step 8. Until then, look after each pass. Messages stay there for 14 days.
 4. 🔑 **Add the IAM user and policy above** to the CDK code, as its own small stack, without a key
    (a key made by CDK would end up in CloudFormation). Merging it deploys it.
 5. 🔑 **Create the key and store it.** The user does this themselves, so it never passes through a
