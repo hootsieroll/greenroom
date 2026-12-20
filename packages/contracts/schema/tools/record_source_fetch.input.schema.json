@@ -50,6 +50,33 @@
       "type": "string",
       "maxLength": 1000,
       "description": "Short reason the fetch failed, for \"failed\"."
+    },
+    "listing": {
+      "description": "With \"ok\" only: the complete listing this fetch read. Ignored with any other status.",
+      "type": "object",
+      "properties": {
+        "candidateKeys": {
+          "maxItems": 2000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "description": "candidateKey of every show the listing named, upcoming or not, whether or not its candidate was valid or submitted."
+        },
+        "listedThrough": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+          "description": "Start time of the latest show the listing named. Shows after it are out of the listing's range and are never removed."
+        }
+      },
+      "required": [
+        "candidateKeys"
+      ],
+      "additionalProperties": false,
+      "title": "SourceListing"
     }
   },
   "required": [

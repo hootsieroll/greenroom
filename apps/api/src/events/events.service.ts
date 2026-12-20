@@ -3,7 +3,7 @@ import { Injectable } from "@nestjs/common";
 import { EVENT_INCLUDE, toEvent } from "../mappers.js";
 import { PrismaService } from "../prisma.service.js";
 import { DEFAULT_EVENT_LIMIT, type EventsQuery } from "../query.js";
-import { searchEvents, type EventList } from "./search.js";
+import { VISIBLE, searchEvents, type EventList } from "./search.js";
 
 export type { EventList } from "./search.js";
 
@@ -22,7 +22,11 @@ export class EventsService {
   }
 
   async get(id: string): Promise<Event | null> {
-    const row = await this.prisma.event.findUnique({ where: { id }, include: EVENT_INCLUDE });
+    // A hidden show is a 404, as if it were gone (it may come back).
+    const row = await this.prisma.event.findFirst({
+      where: { id, ...VISIBLE },
+      include: EVENT_INCLUDE,
+    });
     return row ? toEvent(row) : null;
   }
 }

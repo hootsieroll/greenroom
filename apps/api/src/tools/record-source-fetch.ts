@@ -11,16 +11,21 @@
  * already recorded, so a repeated call changes nothing new and a late, older call cannot
  * roll the source back (`recorded: false`). `ingestRunId`, `snapshotKey` and `error` have
  * no columns yet; they go to the function's logs with the outcome.
+ *
+ * With `listing` (status "ok" only) and a recorded fetch, the listing is checked against the
+ * shows only this source lists: see ../ingest/listing-check.ts. An older fetch is never
+ * checked, since a later one already said what the calendar lists.
  */
 import { RecordSourceFetchInput, type RecordSourceFetchOutput } from "@greenroom/contracts";
 import type { PrismaClient } from "@greenroom/db/client";
+import { checkListing, type ListingCheckResult } from "../ingest/listing-check.js";
 import { ToolInputError, isUuid, parseToolInput } from "./tool-input.js";
 
 /** Clock skew tolerated between the agent and Lambda. */
 const MAX_FUTURE_MS = 5 * 60_000;
 
 export async function recordSourceFetch(
-  prisma: Pick<PrismaClient, "source">,
+  prisma: Pick<PrismaClient, "source" | "$transaction">,
   rawInput: unknown,
   now: Date = new Date(),
 ): Promise<RecordSourceFetchOutput> {
@@ -59,6 +64,26 @@ export async function recordSourceFetch(
   }
 
   const recorded = count > 0;
+  let listing: ListingCheckResult | undefined;
+  if (input.listing && input.status === "ok") {
+    listing = recorded
+      ? await checkListing(
+          prisma,
+          {
+            sourceId: input.sourceId,
+            ingestRunId: input.ingestRunId,
+            fetchedAt,
+            listing: input.listing,
+          },
+          now,
+        )
+      : {
+          outcome: "skipped",
+          removed: 0,
+          restored: 0,
+          note: "a later fetch of this source was already recorded",
+        };
+  }
   console.info({
     msg: "source fetch",
     recorded,
@@ -68,6 +93,7 @@ export async function recordSourceFetch(
     fetchedAt: input.fetchedAt,
     ...(input.snapshotKey ? { snapshotKey: input.snapshotKey } : {}),
     ...(input.error ? { error: input.error } : {}),
+    ...(listing ? { listing } : {}),
   });
-  return { recorded };
+  return { recorded, ...(listing ? { listing } : {}) };
 }

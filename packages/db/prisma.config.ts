@@ -12,5 +12,10 @@ export default defineConfig({
   migrations: { path: "prisma/migrations" },
   datasource: {
     url: process.env.DATABASE_URL ?? "postgresql://greenroom@localhost:5432/greenroom",
+    // `migrate diff --from-migrations` replays the migrations here: a throwaway local
+    // PostgreSQL (see README.md, "Changing the schema"). Never a real database.
+    ...(process.env.SHADOW_DATABASE_URL
+      ? { shadowDatabaseUrl: process.env.SHADOW_DATABASE_URL }
+      : {}),
   },
 });

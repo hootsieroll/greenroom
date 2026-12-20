@@ -146,7 +146,19 @@ def build_fake_server(state: FakeGreenroom, gateway_names: bool = False) -> Serv
             )
         if isinstance(request, RecordSourceFetchInput):
             state.fetches.append(request)
-            return _ok(RecordSourceFetchOutput(recorded=True))
+            if request.listing is None or request.status != "ok":
+                return _ok(RecordSourceFetchOutput(recorded=True))
+            # No database here, so no show is hidden: say so, as the real server would.
+            answer = {
+                "recorded": True,
+                "listing": {
+                    "outcome": "skipped",
+                    "removed": 0,
+                    "restored": 0,
+                    "note": "the fake server keeps no shows",
+                },
+            }
+            return _ok(RecordSourceFetchOutput.model_validate_json(json.dumps(answer)))
         return _error(f"{name} is not implemented by the fake server")
 
     return Server("greenroom-fake-gateway", on_list_tools=list_tools, on_call_tool=call_tool)

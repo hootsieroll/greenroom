@@ -23,11 +23,13 @@ from typing import Any, Literal, Protocol
 
 from greenroom_ingest.contracts.tools import GetSourcesInput, RecordSourceFetchInput
 from greenroom_ingest.contracts.tools.get_sources_output import SourceRecord
+from greenroom_ingest.contracts.tools.record_source_fetch_input import SourceListing
 from greenroom_ingest.tools_client import IngestTools
 from greenroom_ingest.venue_site import SourceResult
 
 RoutingMode = Literal["table", "agent"]
 FetchStatus = Literal["ok", "unchanged", "failed"]  # RecordSourceFetchInput.status
+MAX_LISTED_KEYS = 2000  # MAX_LISTED_CANDIDATE_KEYS in packages/contracts/src/tools.ts
 
 
 class Specialist(Protocol):
@@ -71,11 +73,23 @@ class RunReport:
                     "submitted": r.submitted,
                     "rejected": r.rejected,
                     "modelTokens": {"input": r.input_tokens, "output": r.output_tokens},
+                    "listingCheck": r.listing_check,
                     "notes": r.notes,
                 }
                 for r in self.results
             ],
         }
+
+
+def listing_of(result: SourceResult) -> SourceListing | None:
+    """The complete listing to send with an "ok" fetch, or None when the read can't vouch for it."""
+    if result.listed_keys is None or len(result.listed_keys) > MAX_LISTED_KEYS:
+        return None
+    data: dict[str, Any] = {"candidateKeys": result.listed_keys}
+    if result.listed_through is not None:
+        data["listedThrough"] = result.listed_through.isoformat()
+    # Through JSON, like the candidates: strict mode wants the wire types (see candidates.py).
+    return SourceListing.model_validate_json(json.dumps(data))
 
 
 def new_ingest_run_id(now: datetime) -> str:
@@ -142,6 +156,10 @@ class Orchestrator:
         Only a finished run stores the hash ("ok"/"unchanged"); anything else is "failed",
         which keeps the last good hash so the source is tried again next time. A failure to
         record is noted, not fatal: the S3 latest.json pointer is the fallback.
+
+        A complete read ("ok" with ``listed_keys``) also sends the full list of shows it named,
+        and Greenroom hides upcoming shows only this source listed that it no longer names.
+        What came of that goes in ``result.listing_check`` and the run summary.
         """
         if result.status == "unchanged":
             status: FetchStatus = "unchanged"
@@ -158,11 +176,23 @@ class Orchestrator:
             content_hash=result.content_hash if ok else None,
             snapshot_key=result.snapshot_key if ok else None,
             error=None if ok else ("; ".join(result.notes) or result.status)[:1000],
+            listing=listing_of(result) if status == "ok" else None,
         )
         try:
-            await self._tools.record_source_fetch(request)
+            answer = await self._tools.record_source_fetch(request)
         except Exception as error:
             result.notes.append(f"record_source_fetch failed: {type(error).__name__}: {error}")
+            return
+        if answer.listing is not None:
+            check = answer.listing
+            result.listing_check = check.outcome
+            if check.removed or check.restored:
+                result.notes.append(
+                    f"listing check: hid {check.removed} dropped shows, "
+                    f"showed {check.restored} again"
+                )
+            if check.outcome == "held":
+                result.notes.append(f"listing check held: {check.note or 'no reason given'}")
 
     # ---- agent routing ---------------------------------------------------------------
 

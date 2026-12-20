@@ -39,6 +39,8 @@ const eventRow: EventRow = {
   ticketUrl: "https://example.com/tickets",
   description: null,
   genres: [],
+  removedAt: null,
+  removedByCheckId: null,
   createdAt: new Date("2026-12-01T00:00:00Z"),
   updatedAt: new Date("2026-12-03T00:00:00Z"),
   venue: venueRow,

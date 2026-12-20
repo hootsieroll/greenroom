@@ -16,6 +16,17 @@ and "extract" tries the cheapest exact method first:
 
 Each step that can't help hands over to the next one, and the result records which one
 worked (``SourceResult.method``), so the run summary shows how every venue was read.
+
+When a read left nothing out, the result also carries the key of every show it named
+(``SourceResult.listed_keys``), so Greenroom can hide shows the venue has dropped from its
+calendar. Which reads count as complete, by method:
+
+- ``events_api``: yes, unless it stopped at ``MAX_API_PAGES`` with more to come.
+- ``jsonld``, ``rhp_cards``, ``ical``: yes. They may cover only the next weeks or months, so
+  the result also says the latest show they named (``listed_through``), and shows after that
+  are never hidden.
+- ``jsonld_detail``: only if every event page linked was read (none failed, no cap reached).
+- ``model``: never. A model can quietly miss a show, and missing one would hide it.
 """
 
 from collections.abc import Callable
@@ -27,7 +38,12 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from greenroom_ingest.browser import BrowserUnavailable, PageRenderer
-from greenroom_ingest.candidates import CandidateContext, build_candidates, submit_batches
+from greenroom_ingest.candidates import (
+    CandidateContext,
+    build_candidates,
+    candidate_key,
+    submit_batches,
+)
 from greenroom_ingest.config import Settings
 from greenroom_ingest.contracts import EventCandidate
 from greenroom_ingest.contracts.tools.get_sources_output import SourceRecord
@@ -118,6 +134,15 @@ class SourceResult:
     fetched_at: datetime | None = None
     content_hash: str | None = None
     snapshot_key: str | None = None
+    # For record_source_fetch's listing: the candidate key of every show a complete read named
+    # (upcoming or past, valid or not), and the latest start among them. None when the read
+    # may have left shows out; see the module docstring.
+    listed_keys: list[str] | None = None
+    listed_through: datetime | None = None
+    # Why the read can't vouch for every show on the calendar, if it can't.
+    incomplete: str | None = None
+    # What Greenroom did with the listing: "applied", "held" or "skipped" (None: not sent).
+    listing_check: str | None = None
 
     def summary(self) -> str:
         parts = [f"{self.status}", f"method={self.method}", f"submitted={self.submitted}"]
@@ -259,6 +284,17 @@ class VenueSiteSpecialist:
             result.notes.append(f"skipped {len(events) - len(shows)} listings that aren't shows")
         events = shows
 
+        # ---- the complete list of shows, when nothing was left out ---------------------
+        if result.method == "model":
+            result.incomplete = "read by a model, which may have missed shows"
+        if result.incomplete is None:
+            # A set comprehension ({... for ...}) drops repeats; sorted() makes it a list.
+            result.listed_keys = sorted(
+                {candidate_key(self.source_type, source.source_id, e.identity) for e in events}
+            )
+            # max() over a generator; `default` is what an empty one gives.
+            result.listed_through = max((e.starts_at for e in events), default=None)
+
         # ---- the shows' own pages, for what the cards leave out ------------------------
         if result.method == "rhp_cards" and self._settings.max_show_pages > 0:
             complete = await self._add_show_pages(events, source.source_id, result)
@@ -338,6 +374,7 @@ class VenueSiteSpecialist:
                     found.append((event, answer))
         if url is not None:
             result.notes.append(f"read the first {MAX_API_PAGES} pages of the events API only")
+            result.incomplete = "the events API has more pages than were read"
         return found
 
     async def _from_ical(
@@ -386,6 +423,9 @@ class VenueSiteSpecialist:
             result.method = "jsonld_detail"
             if len(links) == self._settings.max_detail_pages:
                 result.notes.append(f"read the first {len(links)} event pages only")
+                result.incomplete = "more event pages than were read"
+            elif any(note.startswith("detail page:") for note in result.notes):
+                result.incomplete = "some event pages could not be fetched"
         return events
 
     async def _add_show_pages(
