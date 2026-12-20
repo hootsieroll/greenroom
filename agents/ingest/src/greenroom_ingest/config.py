@@ -63,7 +63,9 @@ class Settings:
     max_detail_pages: int = 40
     # How many shows' own pages to open per source per pass for their descriptions (rhp-events
     # cards). Only new or changed shows are opened; the rest wait for the next pass.
-    max_show_pages: int = 80
+    # 0, the default, opens none: shows are read from the calendar page alone, without
+    # descriptions. `--max-show-pages 80` turns it on.
+    max_show_pages: int = 0
     # Sources processed at the same time. Requests to one host are still serialized.
     max_concurrent_sources: int = 3
 

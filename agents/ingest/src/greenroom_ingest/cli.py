@@ -62,6 +62,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("--only", action="append", default=[], help="source id or URL substring")
     parser.add_argument("--max-detail-pages", type=int, help="event pages to read per source")
+    parser.add_argument(
+        "--max-show-pages",
+        type=int,
+        help="shows' own pages to open per source for descriptions (default 0: none)",
+    )
     parser.add_argument("--gateway-url", help="call the real tools at this AgentCore Gateway")
     parser.add_argument("--profile", help="AWS profile for Bedrock and S3 (default: env)")
     parser.add_argument("--out", type=Path, help="write the run report and candidates as JSON")
@@ -109,6 +114,7 @@ async def run(args: argparse.Namespace) -> RunReport:
         gateway_url=args.gateway_url,
         force=args.force,
         max_detail_pages=args.max_detail_pages,
+        max_show_pages=args.max_show_pages,
     )
     if args.profile:
         session = boto3.Session(profile_name=args.profile, region_name=settings.region)

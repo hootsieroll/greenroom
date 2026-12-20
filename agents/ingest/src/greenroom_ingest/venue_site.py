@@ -260,7 +260,7 @@ class VenueSiteSpecialist:
         events = shows
 
         # ---- the shows' own pages, for what the cards leave out ------------------------
-        if result.method == "rhp_cards":
+        if result.method == "rhp_cards" and self._settings.max_show_pages > 0:
             complete = await self._add_show_pages(events, source.source_id, result)
             if not complete:
                 content_hash += PARTIAL

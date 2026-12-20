@@ -231,6 +231,10 @@ SHOW_PAGES = {
 }
 
 
+# Opening shows' own pages is off by default; these tests turn it on.
+WITH_PAGES = replace(SETTINGS, max_show_pages=80)
+
+
 def opened(fetcher: DictFetcher) -> list[str]:
     return [url.split("/")[4] for url in fetcher.requested if url != URL]
 
@@ -243,7 +247,7 @@ def descriptions(result: Any) -> dict[str, str | None]:
 async def test_the_first_pass_opens_every_show_page() -> None:
     store = MemorySnapshotStore()
     fetcher = DictFetcher({URL: listing(TROLLEY, MGU)} | SHOW_PAGES)
-    result, _ = await run_one(fetcher, store=store)
+    result, _ = await run_one(fetcher, store=store, settings=WITH_PAGES)
     assert (result.status, result.method) == ("submitted", "rhp_cards")
     assert opened(fetcher) == ["trolley", "mgu"]  # soonest first
     assert descriptions(result) == {
@@ -259,18 +263,20 @@ async def test_the_first_pass_opens_every_show_page() -> None:
 @pytest.mark.anyio
 async def test_unchanged_cards_reuse_what_their_pages_said() -> None:
     store = MemorySnapshotStore()
-    await run_one(DictFetcher({URL: listing(TROLLEY, MGU)} | SHOW_PAGES), store=store)
+    await run_one(
+        DictFetcher({URL: listing(TROLLEY, MGU)} | SHOW_PAGES), store=store, settings=WITH_PAGES
+    )
 
     # A new show and a changed card (now sold out): only those two pages are opened.
     sold_out = MGU.replace("rhp-event-cta on-sale", "rhp-event-cta sold-out")
     fetcher = DictFetcher({URL: listing(TROLLEY, sold_out, BRUNCH)} | SHOW_PAGES)
-    result, _ = await run_one(fetcher, store=store)
+    result, _ = await run_one(fetcher, store=store, settings=WITH_PAGES)
     assert opened(fetcher) == ["mgu", "brunch"]
     assert descriptions(result)["Trolley La La La"] == "All about trolley."
 
     # Forced, with nothing changed: no show page at all.
     fetcher = DictFetcher({URL: listing(TROLLEY, sold_out, BRUNCH)} | SHOW_PAGES)
-    result, _ = await run_one(fetcher, store=store, settings=replace(SETTINGS, force=True))
+    result, _ = await run_one(fetcher, store=store, settings=replace(WITH_PAGES, force=True))
     assert opened(fetcher) == []
     assert len([d for d in descriptions(result).values() if d]) == 3
 
@@ -279,7 +285,9 @@ async def test_unchanged_cards_reuse_what_their_pages_said() -> None:
 async def test_cards_are_submitted_when_a_show_page_fails_and_it_is_tried_again() -> None:
     store = MemorySnapshotStore()
     pages = {URL: listing(TROLLEY, MGU), show_url("trolley"): SHOW_PAGES[show_url("trolley")]}
-    result, _ = await run_one(DictFetcher(pages), store=store)  # mgu's page is a 404
+    result, _ = await run_one(
+        DictFetcher(pages), store=store, settings=WITH_PAGES
+    )  # mgu's page is a 404
     assert (result.status, result.submitted) == ("submitted", 2)
     assert descriptions(result) == {
         "Trolley La La La": "All about trolley.",
@@ -289,11 +297,13 @@ async def test_cards_are_submitted_when_a_show_page_fails_and_it_is_tried_again(
 
     # Same calendar next time: not skipped as unchanged, and only the failed page is opened.
     fetcher = DictFetcher({URL: listing(TROLLEY, MGU)} | SHOW_PAGES)
-    again, _ = await run_one(fetcher, store=store)
+    again, _ = await run_one(fetcher, store=store, settings=WITH_PAGES)
     assert (again.status, opened(fetcher)) == ("submitted", ["mgu"])
     assert not again.content_hash.endswith("-partial")
 
-    third, _ = await run_one(DictFetcher({URL: listing(TROLLEY, MGU)}), store=store)
+    third, _ = await run_one(
+        DictFetcher({URL: listing(TROLLEY, MGU)}), store=store, settings=WITH_PAGES
+    )
     assert third.status == "unchanged"
 
 
@@ -311,3 +321,16 @@ async def test_pages_over_the_cap_wait_for_the_next_pass() -> None:
     result, _ = await run_one(fetcher, store=store, settings=capped)
     assert opened(fetcher) == ["brunch"]
     assert all(descriptions(result).values())
+
+
+@pytest.mark.anyio
+async def test_by_default_no_show_page_is_opened() -> None:
+    store = MemorySnapshotStore()
+    fetcher = DictFetcher({URL: listing(TROLLEY, MGU)} | SHOW_PAGES)
+    result, _ = await run_one(fetcher, store=store)
+    assert (result.status, result.submitted) == ("submitted", 2)
+    assert opened(fetcher) == []
+    assert descriptions(result) == {"Trolley La La La": None, "Mountain Grass Unit": None}
+    # Nothing is left waiting, so an unchanged calendar is skipped next time.
+    again, _ = await run_one(fetcher, store=store)
+    assert again.status == "unchanged"
