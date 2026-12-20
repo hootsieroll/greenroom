@@ -135,6 +135,8 @@ describe("GreenroomIngest", () => {
     template.hasResourceProperties("AWS::BedrockAgentCore::Gateway", {
       Name: GATEWAY_NAME,
       ProtocolType: "MCP",
+      // AWS refuses to create a Gateway whose MCP configuration is empty.
+      ProtocolConfiguration: { Mcp: { SupportedVersions: ["2025-11-25", "2025-06-18"] } },
       AuthorizerType: "AWS_IAM",
     });
     const targets = resources("AWS::BedrockAgentCore::GatewayTarget").map(([, r]) => r.Properties);

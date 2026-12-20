@@ -13,6 +13,7 @@ import {
   GatewayAuthorizer,
   GatewayExceptionLevel,
   GatewayProtocol,
+  MCPProtocolVersion,
   SchemaDefinitionType,
   ToolSchema,
   type SchemaDefinition,
@@ -214,7 +215,11 @@ export class GreenroomIngestStack extends Stack {
     this.gateway = new Gateway(this, "ToolsGateway", {
       gatewayName: GATEWAY_NAME,
       description: "Greenroom ingest tools for the ingest agents (ADR-001).",
-      protocolConfiguration: GatewayProtocol.mcp(),
+      // AgentCore rejects an empty MCP configuration, which is what `mcp()` alone sends.
+      // 2025-11-25 is the newest version the Python client's initialize handshake offers.
+      protocolConfiguration: GatewayProtocol.mcp({
+        supportedVersions: [MCPProtocolVersion.MCP_2025_11_25, MCPProtocolVersion.MCP_2025_06_18],
+      }),
       authorizerConfiguration: GatewayAuthorizer.usingAwsIam(),
       // Returns the tool Lambdas' error messages (contract validation problems) to the
       // agent, so it can fix a bad call. Only IAM principals of this account can call it.
