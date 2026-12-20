@@ -24,7 +24,7 @@ from icalendar import Calendar
 # Type aliases: a name for a type, like `type AgeRestriction = "all_ages" | ...` in TS.
 AgeRestriction = Literal["all_ages", "18_plus", "21_plus", "unknown"]
 EventStatus = Literal["scheduled", "cancelled", "postponed", "sold_out"]
-Method = Literal["jsonld", "ical", "model"]
+Method = Literal["jsonld", "ical", "events_api", "model"]
 
 
 @dataclass
@@ -282,6 +282,10 @@ def age_from_text(text: str | None) -> AgeRestriction:
 _FREE_ENTRY = re.compile(r"(?:^|[.!?]\s+)free (?:and|&) open to (?:all|the public)\b", re.I)
 
 
+def says_free_entry(text: str | None) -> bool:
+    return _FREE_ENTRY.search(text or "") is not None
+
+
 def _number(value: Any) -> float | None:
     if isinstance(value, bool):  # bool is a subclass of int in Python; never a price
         return None
@@ -383,7 +387,7 @@ def events_from_jsonld(obj: dict[str, Any], read_from: str, tz: ZoneInfo) -> Par
     positive = [p for p in prices if p > 0]
 
     description = clean_text(obj.get("description"), 5000)
-    if not positive and _FREE_ENTRY.search(description or ""):
+    if not positive and says_free_entry(description):
         is_free = True
     performers = [
         n

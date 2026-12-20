@@ -307,3 +307,97 @@ async def test_agent_routing_calls_specialists_through_tools() -> None:
     assert [r.status for r in report.results] == ["submitted", "unsupported"]
     assert report.orchestrator_input_tokens == 200  # two model turns of 100
     assert len(state.candidates) == 1
+
+
+# ------------------------------------------------------------------------- the events API
+
+API = "https://venue.example.com/wp-json/tribe/events/v1/events/?categories=live-music"
+API_TODAY = API + "&per_page=50&start_date=2026-12-07"
+API_PAGE = jsonld_page(SHOW).replace("<head>", f'<head><link rel="alternate" href="{API}">')
+
+
+def api_event(title: str, slug: str, start: str, **more: Any) -> dict[str, Any]:
+    return {
+        "title": title,
+        "url": f"https://venue.example.com/event/{slug}/",
+        "start_date": start,
+        "end_date": start,
+        "timezone": "America/New_York",
+        "all_day": False,
+        "description": "<p>Live music.</p>",
+        "cost_details": {"values": []},
+        "venue": {"venue": "Taproom", "address": "1 Main St", "city": "Asheville"},
+        **more,
+    }
+
+
+def api_answer(*events: dict[str, Any], following: str | None = None) -> str:
+    answer: dict[str, Any] = {"events": list(events)}
+    return json.dumps(answer | ({"next_rest_url": following} if following else {}))
+
+
+JUNIPER = api_event("Juniper Kite", "juniper-kite", "2026-12-12 21:00:00")
+LATE = api_event(
+    "Late &#038; Show",
+    "late",
+    "2027-07-01 19:00:00",
+    description="<p>Fun.</p><p>Free and open to all ages.</p>",
+)
+
+
+async def test_the_events_api_is_read_to_the_end_and_replaces_the_page() -> None:
+    second = API_TODAY + "&page=2"
+    pages = {URL: API_PAGE, API_TODAY: api_answer(JUNIPER, following=second)}
+    store = MemorySnapshotStore()
+    result, state = await run_one(DictFetcher(pages | {second: api_answer(LATE)}), store=store)
+
+    assert (result.status, result.method, result.submitted) == ("submitted", "events_api", 2)
+    juniper, late = result.candidates
+    assert juniper.starts_at.isoformat() == "2026-12-12T21:00:00-05:00"
+    assert late.starts_at.isoformat() == "2027-07-01T19:00:00-04:00"  # summer time
+    assert (late.title, late.price.is_free, late.age_restriction) == (
+        "Late & Show",
+        True,
+        "all_ages",
+    )
+    assert str(late.source.url) == "https://venue.example.com/event/late/"
+    assert late.source.snapshot_key in store.objects
+    assert len(state.candidates) == 2
+
+
+async def test_the_events_api_gives_an_event_the_same_key_as_the_page() -> None:
+    from_page, _ = await run_one(DictFetcher({URL: jsonld_page(SHOW)}))
+    from_api, _ = await run_one(DictFetcher({URL: API_PAGE, API_TODAY: api_answer(JUNIPER)}))
+    assert from_api.candidates[0].candidate_key == from_page.candidates[0].candidate_key
+
+
+async def test_a_new_event_in_the_api_counts_as_a_change() -> None:
+    store = MemorySnapshotStore()
+    before = DictFetcher({URL: API_PAGE, API_TODAY: api_answer(JUNIPER)})
+    await run_one(before, store=store)
+    again, _ = await run_one(before, store=store)
+    assert again.status == "unchanged"
+    after = DictFetcher({URL: API_PAGE, API_TODAY: api_answer(LATE, JUNIPER)})
+    changed, _ = await run_one(after, store=store)
+    assert (changed.status, changed.submitted) == ("submitted", 2)
+
+
+@pytest.mark.parametrize("answer", [None, "<html>Forbidden</html>", "{}", api_answer()])
+async def test_the_page_is_read_when_the_events_api_is_no_use(answer: str | None) -> None:
+    pages = {URL: API_PAGE} | ({} if answer is None else {API_TODAY: answer})
+    result, _ = await run_one(DictFetcher(pages))
+    assert (result.status, result.method, result.submitted) == ("submitted", "jsonld", 1)
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "https://venue.example.com/wp-json/tribe/events/v1/",
+        "https://elsewhere.example/wp-json/tribe/events/v1/events/",
+    ],
+)
+async def test_only_the_pages_own_listing_in_the_venues_own_api_is_used(href: str) -> None:
+    fetcher = DictFetcher({URL: API_PAGE.replace(API, href)})
+    result, _ = await run_one(fetcher)
+    assert result.method == "jsonld"
+    assert fetcher.requested == [URL]

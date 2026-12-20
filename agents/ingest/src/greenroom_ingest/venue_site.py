@@ -6,10 +6,11 @@ The pipeline is ordinary, deterministic code (ADR-001):
 
 and "extract" tries the cheapest exact method first:
 
-1. JSON-LD `Event`s on the schedule page itself
-2. an iCal feed linked from the page
-3. JSON-LD `Event`s on the event pages the schedule links to
-4. only then, a model reading the page text
+1. the calendar plugin's JSON API, when the page names it
+2. JSON-LD `Event`s on the schedule page itself
+3. an iCal feed linked from the page
+4. JSON-LD `Event`s on the event pages the schedule links to
+5. only then, a model reading the page text
 
 Each step that can't help hands over to the next one, and the result records which one
 worked (``SourceResult.method``), so the run summary shows how every venue was read.
@@ -28,6 +29,13 @@ from greenroom_ingest.candidates import CandidateContext, build_candidates, subm
 from greenroom_ingest.config import Settings
 from greenroom_ingest.contracts import EventCandidate
 from greenroom_ingest.contracts.tools.get_sources_output import SourceRecord
+from greenroom_ingest.events_api import (
+    NotEventsJson,
+    api_fingerprint,
+    event_from_api,
+    events_api_url,
+    read_events_page,
+)
 from greenroom_ingest.extract import Extractor, ModelUnavailable
 from greenroom_ingest.fetch import FetchBlocked, Fetcher, FetchError, FetchResult, RobotsDisallowed
 from greenroom_ingest.snapshots import (
@@ -61,7 +69,7 @@ Status = Literal[
     "unsupported",  # no specialist for this source type yet
     "failed",  # anything else went wrong; see notes
 ]
-Method = Literal["jsonld", "ical", "jsonld_detail", "model", "none"]
+Method = Literal["events_api", "jsonld", "ical", "jsonld_detail", "model", "none"]
 
 # Callable[[A], R] is a function type, like `(a: A) => R` in TS.
 Saver = Callable[[FetchResult], None]
@@ -69,6 +77,8 @@ Saver = Callable[[FetchResult], None]
 # A detail-page crawl stops early if this many pages in a row have no events: the site
 # doesn't mark up its events that way, so more requests would only waste the host's time.
 DETAIL_PROBE_LIMIT = 3
+# At 50 events a page, more than any of our venues lists.
+MAX_API_PAGES = 4
 
 
 @dataclass
@@ -163,7 +173,10 @@ class VenueSiteSpecialist:
             return result
 
         soup = soup_of(listing.text)
-        content_hash = sha256_hex(content_fingerprint(soup).encode())
+        # The API first: it can change when the page, which shows fewer events, does not.
+        from_api = await self._from_events_api(soup, listing.url, result)
+        fingerprint = api_fingerprint([e for e, _ in from_api]) if from_api else None
+        content_hash = sha256_hex((fingerprint or content_fingerprint(soup)).encode())
         result.fetched_at, result.content_hash = listing.fetched_at, content_hash
 
         # ---- skip unchanged ------------------------------------------------------------
@@ -180,9 +193,20 @@ class VenueSiteSpecialist:
         result.snapshot_key = listing_key
 
         # ---- extract: structured data first ------------------------------------------
-        events: list[ParsedEvent] = events_from_page_jsonld(soup, listing.url, self._tz)
+        events: list[ParsedEvent] = []
+        for event, answer in from_api:
+            if answer.url not in saved_as:
+                save(answer)
+            # The event links to its own page, but this answer is the evidence we keep.
+            fetched_at[event.read_from] = answer.fetched_at
+            saved_as[event.read_from] = saved_as[answer.url]
+            events.append(event)
         if events:
-            result.method = "jsonld"
+            result.method = "events_api"
+        if not events:
+            events = events_from_page_jsonld(soup, listing.url, self._tz)
+            if events:
+                result.method = "jsonld"
         if not events:
             events = await self._from_ical(soup, listing.url, save, result)
         if not events:
@@ -249,6 +273,32 @@ class VenueSiteSpecialist:
             body=page.html.encode(),
             fetched_at=page.fetched_at,
         )
+
+    async def _from_events_api(
+        self, soup: BeautifulSoup, listing_url: str, result: SourceResult
+    ) -> list[tuple[ParsedEvent, FetchResult]]:
+        """Every event from the API the page names, each with the answer it came in.
+
+        Empty when there is no API or it fails part-way: the page itself is then read instead.
+        """
+        url = events_api_url(soup, listing_url, self._today_start())
+        found: list[tuple[ParsedEvent, FetchResult]] = []
+        for _ in range(MAX_API_PAGES):
+            if url is None:
+                break
+            try:
+                answer = await self._fetcher.fetch(url)
+                objects, url = read_events_page(answer.text, answer.url)
+            except (FetchError, NotEventsJson) as error:
+                result.notes.append(f"events API: {error}")
+                return []
+            for obj in objects:
+                event = event_from_api(obj, self._tz)
+                if event is not None:
+                    found.append((event, answer))
+        if url is not None:
+            result.notes.append(f"read the first {MAX_API_PAGES} pages of the events API only")
+        return found
 
     async def _from_ical(
         self, soup: BeautifulSoup, listing_url: str, save: Saver, result: SourceResult

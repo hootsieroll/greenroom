@@ -19,7 +19,11 @@ from greenroom_ingest.structured import ParsedEvent
 
 AGENT_NAME = "venue_site"
 # What `extractedBy.model` says when no model was involved (structured data was read as is).
-DETERMINISTIC = {"jsonld": "none:schema.org-jsonld", "ical": "none:icalendar"}
+DETERMINISTIC = {
+    "jsonld": "none:schema.org-jsonld",
+    "ical": "none:icalendar",
+    "events_api": "none:the-events-calendar-api",
+}
 MAX_PER_SUBMIT = 25  # MAX_CANDIDATES_PER_MESSAGE in packages/contracts/src/envelope.ts
 
 
