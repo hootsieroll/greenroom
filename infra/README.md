@@ -3,15 +3,16 @@
 AWS CDK app (TypeScript), workspace package `@greenroom/infra`. One stack per concern
 ([ADR-001](../docs/adr/0001-overall-architecture.md)):
 
-| Stack             | Contents                                                              | Status  |
-| ----------------- | --------------------------------------------------------------------- | ------- |
-| `GreenroomCi`     | GitHub OIDC provider, deploy and PR roles, $25/month budget           | written |
-| `GreenroomData`   | Isolated VPC (no NAT/IGW), Aurora PostgreSQL Serverless v2, S3 bucket | written |
-| `GreenroomApi`    | NestJS REST Lambda in the VPC, HTTP API (public MCP later)            | written |
-| `GreenroomIngest` | AgentCore Gateway + 4 MCP tool Lambdas, SQS + DLQ, ingest worker      | written |
-| `Agent`           | ECR image, AgentCore Runtime, EventBridge Scheduler                   | later   |
-| `Web`             | Next.js hosting (ADR-004)                                             | later   |
-| `Observability`   | Dashboards, alarms, log retention                                     | later   |
+| Stack                   | Contents                                                              | Status  |
+| ----------------------- | --------------------------------------------------------------------- | ------- |
+| `GreenroomCi`           | GitHub OIDC provider, deploy and PR roles, $25/month budget           | written |
+| `GreenroomData`         | Isolated VPC (no NAT/IGW), Aurora PostgreSQL Serverless v2, S3 bucket | written |
+| `GreenroomApi`          | NestJS REST Lambda in the VPC, HTTP API (public MCP later)            | written |
+| `GreenroomIngest`       | AgentCore Gateway + 4 MCP tool Lambdas, SQS + DLQ, ingest worker      | written |
+| `GreenroomIngestRunner` | Limited IAM user for the daily job on the Mac mini                    | written |
+| `Agent`                 | ECR image, AgentCore Runtime, EventBridge Scheduler                   | later   |
+| `Web`                   | Next.js hosting (ADR-004)                                             | later   |
+| `Observability`         | Dashboards, alarms, log retention                                     | later   |
 
 The CDK CLI (`aws-cdk`) is a dev dependency, so no global `cdk` is needed. The app runs from
 source with `tsx` (see `cdk.json`); nothing is compiled. Every resource is tagged
@@ -209,6 +210,17 @@ Python agents call, and what turns their candidates into events. Code in
 Cost: at a daily run, Lambda and SQS stay in the free tier; Gateway is billed per MCP call
 (a few hundred calls a day is cents a month, estimate to be replaced by the cost report). Each
 worker or reader invocation may wake Aurora (see `GreenroomData` cost).
+
+## `GreenroomIngestRunner`
+
+The IAM user `greenroom-ingest-runner`, for the daily ingest job on the Mac mini
+([plan](../docs/running-on-the-mini.md#aws-credentials-for-the-job)). It may call the Gateway's
+tools, read and write `snapshots/` in the artifacts bucket, and list that bucket. It has no
+console password, and its access key is made by hand so the key never reaches CloudFormation.
+It reads the other stacks' existing outputs with `Fn::GetStackOutput`, so it changes nothing in
+them. Delete the access key before deleting the stack: IAM won't delete a user that has one.
+
+cdk-nag: one IAM5 finding, for the `snapshots/*` wildcard. Cost: $0.
 
 ## Scripts
 

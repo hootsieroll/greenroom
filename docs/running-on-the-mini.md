@@ -18,20 +18,20 @@ launchd ─▶ greenroom_ingest.daily               AgentCore Gateway ─▶ 4 t
 Checked against the account, read-only: on 2026-12-12 (the stacks and the live API) and on
 2026-12-20 (`cdk diff`).
 
-| Piece | State | Where |
-| --- | --- | --- |
-| CI roles and budget (`GreenroomCi`) | deployed | `main` |
-| VPC, Aurora, artifacts bucket (`GreenroomData`) | deployed | `main` |
-| REST API (`GreenroomApi`) | deployed | `main` |
-| Database tables, `greenroom_app` user, venue seed | in place: the live API returns all 9 venues (and no events yet) | `packages/db` |
-| Source seed | **not checked directly**. It is in the same SQL as the venues, which `packages/db/README.md` says was run on 2026-12-07, so it is probably there. Step 6 shows it | `packages/db` |
-| Gateway, 4 tools, queue, dead-letter queue, worker (`GreenroomIngest`) | **not deployed** | `claude/ingest-deploy` |
-| Ingest agent | on `main` | `agents/ingest` |
-| Schematron extractor | on `main` | `agents/ingest` |
-| Gateway client (`gateway.py`) | built, tested over HTTP against the fake server and the real tool code (step 3), **never run against the real Gateway** | `agents/ingest` |
-| Daily wrapper and launchd template | built, not installed. A dry run of the wrapper passed on 2026-12-12 (125 events, under 3 minutes; both model venues were unchanged that day, so they were skipped) | `agents/ingest` |
-| AWS identity for the job | missing | step 4 |
-| Email when a pass fails | missing | step 8 |
+| Piece                                                                  | State                                                                                                                                                              | Where                  |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| CI roles and budget (`GreenroomCi`)                                    | deployed                                                                                                                                                           | `main`                 |
+| VPC, Aurora, artifacts bucket (`GreenroomData`)                        | deployed                                                                                                                                                           | `main`                 |
+| REST API (`GreenroomApi`)                                              | deployed                                                                                                                                                           | `main`                 |
+| Database tables, `greenroom_app` user, venue seed                      | in place: the live API returns all 9 venues (and no events yet)                                                                                                    | `packages/db`          |
+| Source seed                                                            | **not checked directly**. It is in the same SQL as the venues, which `packages/db/README.md` says was run on 2026-12-07, so it is probably there. Step 6 shows it  | `packages/db`          |
+| Gateway, 4 tools, queue, dead-letter queue, worker (`GreenroomIngest`) | **not deployed**                                                                                                                                                   | `claude/ingest-deploy` |
+| Ingest agent                                                           | on `main`                                                                                                                                                          | `agents/ingest`        |
+| Schematron extractor                                                   | on `main`                                                                                                                                                          | `agents/ingest`        |
+| Gateway client (`gateway.py`)                                          | built, tested over HTTP against the fake server and the real tool code (step 3), **never run against the real Gateway**                                            | `agents/ingest`        |
+| Daily wrapper and launchd template                                     | built, not installed. A dry run of the wrapper passed on 2026-12-12 (125 events, under 3 minutes; both model venues were unchanged that day, so they were skipped) | `agents/ingest`        |
+| AWS identity for the job                                               | missing                                                                                                                                                            | step 4                 |
+| Email when a pass fails                                                | missing                                                                                                                                                            | step 8                 |
 
 The client needed three things the fake server didn't: SigV4 signing, a timeout long enough for
 Aurora to wake (a pass's first call is retried twice), and a refusal to run without a real bucket
@@ -48,15 +48,15 @@ the AWS key sits in the login Keychain, and neither is available before login.
 - **Starts:** at login, then 06:00, 10:00, 14:00 and 18:00.
 - **One success ends the day.** Later starts see it in `state.json` and stop within a second.
 
-| What happens | Result |
-| --- | --- |
-| The mini is asleep at 06:00 | launchd starts the job when it wakes |
-| The mini is off at 06:00 | The job starts at the next login |
-| Reboot, and nobody logs in | **Nothing runs until someone logs in.** With FileVault on, macOS can't log in by itself. The email alarm in step 8 is what catches this |
-| A pass fails | Tried again at the next start, up to four or five times a day. Unchanged pages aren't processed again |
-| A pass hangs | Stopped after 60 minutes, counted as failed |
-| Two starts overlap | Can't happen: launchd never runs a second copy of a job |
-| Ollama isn't running | The wrapper opens it and waits up to 90 seconds. If that fails, venues with structured data are still ingested, and the pass counts as failed |
+| What happens                | Result                                                                                                                                        |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| The mini is asleep at 06:00 | launchd starts the job when it wakes                                                                                                          |
+| The mini is off at 06:00    | The job starts at the next login                                                                                                              |
+| Reboot, and nobody logs in  | **Nothing runs until someone logs in.** With FileVault on, macOS can't log in by itself. The email alarm in step 8 is what catches this       |
+| A pass fails                | Tried again at the next start, up to four or five times a day. Unchanged pages aren't processed again                                         |
+| A pass hangs                | Stopped after 60 minutes, counted as failed                                                                                                   |
+| Two starts overlap          | Can't happen: launchd never runs a second copy of a job                                                                                       |
+| Ollama isn't running        | The wrapper opens it and waits up to 90 seconds. If that fails, venues with structured data are still ingested, and the pass counts as failed |
 
 **Logs** are in `~/Library/Logs/greenroom-ingest/`: `run-<time>.log` (output), `run-<time>.json`
 (full report) and `state.json` (last success, last problem). They are deleted after 30 days.
@@ -77,12 +77,12 @@ A site that needs a browser or says no in robots.txt is a known gap, not a failu
 The job runs with nobody there, so it can't use `aws login`, whose sessions end within a day.
 `jay-admin` is ruled out: an unattended key must not be able to change the account.
 
-| Choice | Cost | For | Against |
-| --- | --- | --- | --- |
-| **IAM user with a tiny policy, key in the Keychain** | $0 | About 10 minutes to set up; no extra software; nothing expires without warning | A copied key works until it is disabled; has to be replaced by hand |
-| **IAM Roles Anywhere** with our own certificate authority | $0 (AWS Private CA would cost far more than the whole budget) | Hour-long credentials; AWS's own advice for machines outside AWS; no stored access key | A certificate authority to create and keep safe; an AWS helper program on the mini; ingestion stops when the certificate expires |
-| **IAM Identity Center or `aws login`** | $0 | No stored key | Needs a person to sign in again and again |
-| **GitHub Actions runner on the mini** (uses the existing OIDC trust) | $0 | No stored key | The repo is public, and GitHub advises against self-hosted runners on public repos: a pull request could run code at home |
+| Choice                                                               | Cost                                                          | For                                                                                    | Against                                                                                                                          |
+| -------------------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| **IAM user with a tiny policy, key in the Keychain**                 | $0                                                            | About 10 minutes to set up; no extra software; nothing expires without warning         | A copied key works until it is disabled; has to be replaced by hand                                                              |
+| **IAM Roles Anywhere** with our own certificate authority            | $0 (AWS Private CA would cost far more than the whole budget) | Hour-long credentials; AWS's own advice for machines outside AWS; no stored access key | A certificate authority to create and keep safe; an AWS helper program on the mini; ingestion stops when the certificate expires |
+| **IAM Identity Center or `aws login`**                               | $0                                                            | No stored key                                                                          | Needs a person to sign in again and again                                                                                        |
+| **GitHub Actions runner on the mini** (uses the existing OIDC trust) | $0                                                            | No stored key                                                                          | The repo is public, and GitHub advises against self-hosted runners on public repos: a pull request could run code at home        |
 
 **Recommendation: the IAM user, with its key in the Keychain.** What decides it is how little the
 key can do. Someone who copied it could submit made-up event candidates, read and overwrite
@@ -143,7 +143,7 @@ credential_process = /usr/bin/security find-generic-password -s greenroom-ingest
 The Keychain item holds one line of JSON, in the shape the AWS libraries expect:
 
 ```json
-{"Version": 1, "AccessKeyId": "...", "SecretAccessKey": "..."}
+{ "Version": 1, "AccessKeyId": "...", "SecretAccessKey": "..." }
 ```
 
 The wrapper won't start a real pass without `--profile`, so a missing profile is an error and
@@ -155,7 +155,9 @@ never falls back to another identity.
 
 1. ✅ **Check the account, read-only.** Done 2026-12-12, except for the source seed (table above).
 2. ✅ **Merge the ingest agent and the Schematron extractor to `main` and push.** Done (`33d963e`).
-3. 🔑 **Merge `claude/ingest-deploy` to `main` and push. This deploys `GreenroomIngest`:** a push to
+3. ✅ **Merge `claude/ingest-deploy` to `main` and push.** Done 2026-12-20 (`7f3c17a`), on the second
+   try: AgentCore refuses a Gateway whose MCP configuration is empty. The two read-only tools
+   answer the mini, and unsigned requests are refused. **This deployed `GreenroomIngest`:** a push to
    `main` that touches `infra/`, `apps/api/`, `packages/contracts/`, `packages/db/` or the lockfile
    deploys every stack with no further question. Prepared on 2026-12-20:
 
@@ -172,7 +174,8 @@ never falls back to another identity.
      were stand-ins: the Gateway, SQS and Aurora.
    - **Known gap:** nothing raises an alarm when a message lands in the dead-letter queue until
      step 8. Until then, look after each pass. Messages stay there for 14 days.
-4. 🔑 **Add the IAM user and policy above** to the CDK code, as its own small stack, without a key
+
+4. ✅ **Add the IAM user and policy above** to the CDK code (`GreenroomIngestRunner`), without a key
    (a key made by CDK would end up in CloudFormation). Merging it deploys it.
 5. 🔑 **Create the key and store it.** The user does this themselves, so it never passes through a
    Claude session. This command asks for the JSON line instead of taking it as an argument, so it
@@ -194,6 +197,7 @@ never falls back to another identity.
    ```
 
    Also set Ollama to open at login.
+
 8. 🔑 **Add the email alarm** (CloudWatch metric, alarm, SNS topic, one permission), plus an alarm
    for anything in the dead-letter queue. Confirm the subscription email, then test it by leaving
    the job unloaded for 30 hours.

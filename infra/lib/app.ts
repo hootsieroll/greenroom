@@ -3,6 +3,7 @@ import { AwsSolutionsChecks } from "cdk-nag";
 import { GreenroomApiStack } from "./api-stack.js";
 import { GreenroomCiStack } from "./ci-stack.js";
 import { GreenroomDataStack } from "./data-stack.js";
+import { GreenroomIngestRunnerStack } from "./ingest-runner-stack.js";
 import { GreenroomIngestStack } from "./ingest-stack.js";
 
 export const REGION = "us-east-1";
@@ -39,6 +40,7 @@ export function buildApp(
   data: GreenroomDataStack;
   api: GreenroomApiStack;
   ingest: GreenroomIngestStack;
+  ingestRunner: GreenroomIngestRunnerStack;
 } {
   const env = options.env ?? process.env;
 
@@ -76,8 +78,16 @@ export function buildApp(
     data,
   });
 
+  const ingestRunner = new GreenroomIngestRunnerStack(app, "GreenroomIngestRunner", {
+    env: stackEnv,
+    description:
+      "Greenroom ingest runner: limited IAM user for the daily job on the Mac mini (ADR-011).",
+    data,
+    ingest,
+  });
+
   Tags.of(app).add("project", "greenroom");
   Validations.of(app).addPlugins(new AwsSolutionsChecks(app, { verbose: true }));
 
-  return { ci, data, api, ingest };
+  return { ci, data, api, ingest, ingestRunner };
 }
