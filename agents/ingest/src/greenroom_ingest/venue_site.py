@@ -8,7 +8,8 @@ and "extract" tries the cheapest exact method first:
 
 1. the calendar plugin's JSON API, when the page names it
 2. JSON-LD `Event`s on the schedule page itself
-3. the show cards of the rhp-events calendar plugin
+3. the show cards of the rhp-events calendar plugin (plus each new show's own page, for its
+   description)
 4. an iCal feed linked from the page
 5. JSON-LD `Event`s on the event pages the schedule links to
 6. only then, a model reading the page text
@@ -20,7 +21,7 @@ worked (``SourceResult.method``), so the run summary shows how every venue was r
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time
-from typing import Literal
+from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
@@ -39,13 +40,22 @@ from greenroom_ingest.events_api import (
 )
 from greenroom_ingest.extract import Extractor, ModelUnavailable
 from greenroom_ingest.fetch import FetchBlocked, Fetcher, FetchError, FetchResult, RobotsDisallowed
-from greenroom_ingest.rhp_events import events_from_rhp_cards, is_rhp_listing
+from greenroom_ingest.rhp_events import (
+    ShowDetails,
+    card_hash,
+    events_from_rhp_cards,
+    is_rhp_listing,
+    read_show_page,
+    with_details,
+)
 from greenroom_ingest.snapshots import (
     SnapshotStore,
     read_latest_hash,
+    read_show_pages,
     sha256_hex,
     snapshot_key,
     write_latest,
+    write_show_pages,
 )
 from greenroom_ingest.structured import (
     ParsedEvent,
@@ -82,6 +92,9 @@ Saver = Callable[[FetchResult], None]
 DETAIL_PROBE_LIMIT = 3
 # At 50 events a page, more than any of our venues lists.
 MAX_API_PAGES = 4
+# Added to a content hash when some shows' pages are still unread, so the next pass doesn't
+# skip the source as unchanged and goes on with them.
+PARTIAL = "-partial"
 
 
 @dataclass
@@ -246,6 +259,13 @@ class VenueSiteSpecialist:
             result.notes.append(f"skipped {len(events) - len(shows)} listings that aren't shows")
         events = shows
 
+        # ---- the shows' own pages, for what the cards leave out ------------------------
+        if result.method == "rhp_cards":
+            complete = await self._add_show_pages(events, source.source_id, result)
+            if not complete:
+                content_hash += PARTIAL
+                result.content_hash = content_hash
+
         # ---- validate ----------------------------------------------------------------
         ctx = CandidateContext(
             ingest_run_id=ingest_run_id,
@@ -367,6 +387,68 @@ class VenueSiteSpecialist:
             if len(links) == self._settings.max_detail_pages:
                 result.notes.append(f"read the first {len(links)} event pages only")
         return events
+
+    async def _add_show_pages(
+        self, events: list[ParsedEvent], source_id: str, result: SourceResult
+    ) -> bool:
+        """Add each show's description from its own page, opening only the pages needed.
+
+        A show's page is opened when its card is new or says something different from last
+        time (``card_hash``); otherwise what its page said then is used again. At most
+        ``max_show_pages`` pages are opened per pass, soonest shows first; a page that can't
+        be fetched leaves its card as it is. Returns False when some shows still wait for
+        their page, so the next pass reads the source again even if the calendar is unchanged.
+        """
+        stored = read_show_pages(self._snapshots, self.source_type, source_id)
+        kept: dict[str, Any] = {}  # what to remember for next time: shows still listed
+        waiting: list[tuple[ParsedEvent, str]] = []  # (show, its card hash) to open the page of
+        today = self._today_start()
+        for event in events:
+            fingerprint = card_hash(event)  # before the page's details are added to it
+            entry = stored.get(event.read_from)
+            # The file is plain JSON, so check its shape before trusting it; cast() then tells
+            # the type checker what we found (it does nothing at runtime).
+            known = cast("dict[str, Any]", entry) if isinstance(entry, dict) else {}
+            details = known.get("details")
+            if isinstance(details, dict):
+                # Last time's details, even if the card has changed since: better than none,
+                # and the page is read again below when there's room.
+                with_details(event, ShowDetails.from_json(cast("dict[str, Any]", details)))
+            if known.get("card") == fingerprint:
+                kept[event.read_from] = known
+            elif event.starts_at >= today:  # past shows are dropped later; don't open them
+                waiting.append((event, fingerprint))
+
+        # sorted() with a key function: soonest shows first, as the cap may stop us part-way.
+        waiting.sort(key=lambda pair: pair[0].starts_at)
+        opened = failed = 0
+        for event, fingerprint in waiting[: self._settings.max_show_pages]:
+            try:
+                page = await self._fetcher.fetch(event.read_from)
+            except RobotsDisallowed:
+                # The site asks us not to: remember that, and don't ask again for this card.
+                kept[event.read_from] = {"card": fingerprint}
+                continue
+            except FetchError as error:
+                failed += 1
+                if failed <= 3:
+                    result.notes.append(f"show page: {error}")
+                continue  # not remembered, so it's tried again next pass
+            opened += 1
+            result.pages_fetched += 1
+            key = snapshot_key(self.source_type, source_id, page.body, page.content_type)
+            self._snapshots.put(key, page.body, page.content_type or "text/html")
+            details = read_show_page(soup_of(page.text))
+            with_details(event, details)
+            kept[event.read_from] = {"card": fingerprint, "details": details.to_json()}
+
+        unread = len(waiting) - opened - failed
+        if opened or waiting:
+            result.notes.append(f"opened {opened} of {len(events)} show pages")
+        if unread > 0:
+            result.notes.append(f"{unread} show pages left for the next pass")
+        write_show_pages(self._snapshots, self.source_type, source_id, kept)
+        return unread <= 0 and failed == 0
 
     async def _from_model(
         self, soup: BeautifulSoup, listing: FetchResult, source: SourceRecord, result: SourceResult

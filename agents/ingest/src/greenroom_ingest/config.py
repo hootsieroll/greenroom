@@ -61,6 +61,9 @@ class Settings:
     # How many event detail pages to read per source per pass (only used when the listing
     # page has no structured data of its own but its detail pages do).
     max_detail_pages: int = 40
+    # How many shows' own pages to open per source per pass for their descriptions (rhp-events
+    # cards). Only new or changed shows are opened; the rest wait for the next pass.
+    max_show_pages: int = 80
     # Sources processed at the same time. Requests to one host are still serialized.
     max_concurrent_sources: int = 3
 
