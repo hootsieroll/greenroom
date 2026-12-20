@@ -8,9 +8,10 @@ and "extract" tries the cheapest exact method first:
 
 1. the calendar plugin's JSON API, when the page names it
 2. JSON-LD `Event`s on the schedule page itself
-3. an iCal feed linked from the page
-4. JSON-LD `Event`s on the event pages the schedule links to
-5. only then, a model reading the page text
+3. the show cards of the rhp-events calendar plugin
+4. an iCal feed linked from the page
+5. JSON-LD `Event`s on the event pages the schedule links to
+6. only then, a model reading the page text
 
 Each step that can't help hands over to the next one, and the result records which one
 worked (``SourceResult.method``), so the run summary shows how every venue was read.
@@ -38,6 +39,7 @@ from greenroom_ingest.events_api import (
 )
 from greenroom_ingest.extract import Extractor, ModelUnavailable
 from greenroom_ingest.fetch import FetchBlocked, Fetcher, FetchError, FetchResult, RobotsDisallowed
+from greenroom_ingest.rhp_events import events_from_rhp_cards, is_rhp_listing
 from greenroom_ingest.snapshots import (
     SnapshotStore,
     read_latest_hash,
@@ -70,7 +72,7 @@ Status = Literal[
     "unsupported",  # no specialist for this source type yet
     "failed",  # anything else went wrong; see notes
 ]
-Method = Literal["events_api", "jsonld", "ical", "jsonld_detail", "model", "none"]
+Method = Literal["events_api", "jsonld", "rhp_cards", "ical", "jsonld_detail", "model", "none"]
 
 # Callable[[A], R] is a function type, like `(a: A) => R` in TS.
 Saver = Callable[[FetchResult], None]
@@ -208,6 +210,17 @@ class VenueSiteSpecialist:
             events = events_from_page_jsonld(soup, listing.url, self._tz)
             if events:
                 result.method = "jsonld"
+        if not events and is_rhp_listing(soup):
+            events, elsewhere = events_from_rhp_cards(
+                soup, self._tz, site_name(soup) or source.name, self._today_start().date()
+            )
+            for event in events:  # each links to its own page, but was read from this one
+                fetched_at[event.read_from] = listing.fetched_at
+                saved_as[event.read_from] = listing_key
+            if elsewhere:
+                result.notes.append(f"left out {elsewhere} shows at other places")
+            if events:
+                result.method = "rhp_cards"
         if not events:
             events = await self._from_ical(soup, listing.url, save, result)
         if not events:

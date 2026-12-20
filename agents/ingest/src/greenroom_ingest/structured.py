@@ -24,7 +24,7 @@ from icalendar import Calendar
 # Type aliases: a name for a type, like `type AgeRestriction = "all_ages" | ...` in TS.
 AgeRestriction = Literal["all_ages", "18_plus", "21_plus", "unknown"]
 EventStatus = Literal["scheduled", "cancelled", "postponed", "sold_out"]
-Method = Literal["jsonld", "ical", "events_api", "model"]
+Method = Literal["jsonld", "ical", "events_api", "rhp_cards", "model"]
 
 
 @dataclass

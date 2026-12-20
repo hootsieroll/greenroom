@@ -23,6 +23,7 @@ DETERMINISTIC = {
     "jsonld": "none:schema.org-jsonld",
     "ical": "none:icalendar",
     "events_api": "none:the-events-calendar-api",
+    "rhp_cards": "none:rhp-events-cards",
 }
 MAX_PER_SUBMIT = 25  # MAX_CANDIDATES_PER_MESSAGE in packages/contracts/src/envelope.ts
 
