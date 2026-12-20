@@ -177,12 +177,12 @@ never falls back to another identity.
 
 4. ✅ **Add the IAM user and policy above** to the CDK code (`GreenroomIngestRunner`), without a key
    (a key made by CDK would end up in CloudFormation). Merging it deploys it.
-5. 🔑 **Create the key and store it.** The user does this themselves, so it never passes through a
-   Claude session. This command asks for the JSON line instead of taking it as an argument, so it
-   isn't saved in the shell history:
+5. 🔑 **Create the key and store it.** The user runs this themselves, on the mini or over SSH, so the
+   key never passes through a Claude session. It goes from AWS straight into the Keychain and is
+   never shown. If storing it fails, the script deletes it from AWS again:
 
    ```bash
-   security add-generic-password -s greenroom-ingest-aws -a "$USER" -T /usr/bin/security -w
+   agents/ingest/scripts/create-runner-key.sh
    ```
 
 6. 🔑 **One real pass by hand, for one venue,** writing to the real database. Highland
