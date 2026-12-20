@@ -36,6 +36,7 @@ import { Queue, QueueEncryption } from "aws-cdk-lib/aws-sqs";
 import type { Construct } from "constructs";
 import { lambdaBundleDir } from "./api-stack.js";
 import { APP_DB_USER, DB_PORT, type GreenroomDataStack } from "./data-stack.js";
+import { IngestAlerts } from "./ingest-alerts.js";
 
 /** Emitted, flattened tool schemas from `@greenroom/contracts` (ADR-005). */
 export const TOOL_SCHEMA_DIR = fileURLToPath(
@@ -66,6 +67,8 @@ export const DB_TOOL_TIMEOUT = Duration.seconds(30);
 
 export interface GreenroomIngestStackProps extends StackProps {
   readonly data: GreenroomDataStack;
+  /** Where the ingest alarms send email (the budget address). Never committed. */
+  readonly alertEmail: string;
 }
 
 /**
@@ -86,6 +89,7 @@ export class GreenroomIngestStack extends Stack {
   readonly deadLetterQueue: Queue;
   readonly worker: LambdaFunction;
   readonly tools: Record<ToolName, LambdaFunction>;
+  readonly alerts: IngestAlerts;
 
   constructor(scope: Construct, id: string, props: GreenroomIngestStackProps) {
     super(scope, id, props);
@@ -243,6 +247,13 @@ export class GreenroomIngestStack extends Stack {
     new CfnOutput(this, "GatewayArn", { value: this.gateway.gatewayArn });
     new CfnOutput(this, "CandidatesQueueUrl", { value: this.queue.queueUrl });
     new CfnOutput(this, "CandidatesDlqUrl", { value: this.deadLetterQueue.queueUrl });
+
+    // ---- Alarms ----
+    this.alerts = new IngestAlerts(this, "Alerts", {
+      email: props.alertEmail,
+      deadLetterQueue: this.deadLetterQueue,
+    });
+    new CfnOutput(this, "AlertsTopicArn", { value: this.alerts.topic.topicArn });
 
     this.acknowledgeNagFindings();
   }

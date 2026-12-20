@@ -1,16 +1,19 @@
 # Running ingestion on the mini
 
 The plan for running the daily ingest pass on the Mac mini while Bedrock is closed to this
-account ([ADR-011](adr/0011-swappable-extractors.md)). Written 2026-12-12, updated 2026-12-20.
+account ([ADR-011](adr/0011-swappable-extractors.md)). Written 2026-12-12, updated 2026-12-20
+(the job's install script and the email alarms).
 Steps 1 and 2 are done. **Step 3 is prepared but not deployed, and nothing is installed on the mini.**
 
 ```
 Mac mini                                        AWS (us-east-1)
-launchd ─▶ greenroom_ingest.daily               AgentCore Gateway ─▶ 4 tool Lambdas
-             └▶ greenroom-ingest ── signed ───▶   get_sources, lookup_events, record_source_fetch ─▶ Aurora
-                  ├▶ venue websites               submit_event_candidates ─▶ SQS ─▶ worker ─▶ Aurora
-                  ├▶ Ollama (localhost)
-                  └▶ snapshots ───────────────▶ S3 artifacts bucket
+launchd ─▶ run-daily.sh (git fast-forward)      AgentCore Gateway ─▶ 4 tool Lambdas
+           └▶ greenroom_ingest.daily              get_sources, lookup_events, record_source_fetch ─▶ Aurora
+             ├▶ greenroom-ingest ── signed ───▶   submit_event_candidates ─▶ SQS ─▶ worker ─▶ Aurora
+             │    ├▶ venue websites                                          └▶ DLQ ─▶ alarm ─▶ email
+             │    ├▶ Ollama (localhost)
+             │    └▶ snapshots ───────────────▶ S3 artifacts bucket
+             └▶ "pass succeeded" metric ─────▶ CloudWatch ─▶ alarm after 30 h of silence ─▶ email
 ```
 
 ## What exists and what is missing
@@ -29,9 +32,9 @@ Checked against the account, read-only: on 2026-12-12 (the stacks and the live A
 | Ingest agent                                                           | on `main`                                                                                                                                                          | `agents/ingest`        |
 | Schematron extractor                                                   | on `main`                                                                                                                                                          | `agents/ingest`        |
 | Gateway client (`gateway.py`)                                          | built, tested over HTTP against the fake server and the real tool code (step 3), **never run against the real Gateway**                                            | `agents/ingest`        |
-| Daily wrapper and launchd template                                     | built, not installed. A dry run of the wrapper passed on 2026-12-12 (125 events, under 3 minutes; both model venues were unchanged that day, so they were skipped) | `agents/ingest`        |
+| Daily wrapper, launchd template, install script                        | built, not installed. A dry run of the wrapper passed on 2026-12-12 (125 events, under 3 minutes; both model venues were unchanged that day, so they were skipped) | `agents/ingest`        |
 | AWS identity for the job                                               | missing                                                                                                                                                            | step 4                 |
-| Email when a pass fails                                                | missing                                                                                                                                                            | step 8                 |
+| Email when ingestion stops working                                     | written, **not deployed**: two alarms in `GreenroomIngest`, one permission in `GreenroomIngestRunner`                                                              | step 8                 |
 
 The client needed three things the fake server didn't: SigV4 signing, a timeout long enough for
 Aurora to wake (a pass's first call is retried twice), and a refusal to run without a real bucket
@@ -47,6 +50,12 @@ the AWS key sits in the login Keychain, and neither is available before login.
 
 - **Starts:** at login, then 06:00, 10:00, 14:00 and 18:00.
 - **One success ends the day.** Later starts see it in `state.json` and stop within a second.
+- **Runs from its own clone,** `~/Services/greenroom`, never from a working copy. Before each
+  start, `agents/ingest/launchd/run-daily.sh` fast-forwards it to `origin/main` and runs
+  `uv sync --frozen`, so a merge to `main` reaches the job at its next start. It only ever
+  fast-forwards: a clone on another branch, with local changes or with commits of its own is
+  run as it is, with a warning in `launchd.log`. Whatever is on `main` runs on the mini with the
+  job's key, so only merge to `main` what should.
 
 | What happens                | Result                                                                                                                                        |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -58,17 +67,25 @@ the AWS key sits in the login Keychain, and neither is available before login.
 | Two starts overlap          | Can't happen: launchd never runs a second copy of a job                                                                                       |
 | Ollama isn't running        | The wrapper opens it and waits up to 90 seconds. If that fails, venues with structured data are still ingested, and the pass counts as failed |
 
-**Logs** are in `~/Library/Logs/greenroom-ingest/`: `run-<time>.log` (output), `run-<time>.json`
-(full report) and `state.json` (last success, last problem). They are deleted after 30 days.
+**Logs** are in `~/Library/Logs/greenroom/`: `run-<time>.log` (output), `run-<time>.json`
+(full report), `state.json` (last success, last problem) and `launchd.log` (the clone update and
+anything before a pass starts). Run logs are deleted after 30 days.
 
 **Finding out about a failure:**
 
 1. A macOS notification, at most once a day. Already built, but only seen at the mini.
 2. An email from AWS when there has been **no successful pass for 30 hours**. The wrapper reports
-   each success as a CloudWatch metric; an alarm treats silence as failure and emails through
-   SNS. That one alarm covers a failed pass, a crashed job, a mini that's off and lost internet,
-   because it waits for good news instead of relying on the mini to send bad news. Not built: it
-   needs AWS resources and one more permission.
+   each success as a CloudWatch metric (`Greenroom/Ingest` `PassSucceeded`); an alarm treats
+   silence as failure and emails through SNS. That one alarm covers a failed pass, a crashed
+   job, a mini that's off and lost internet, because it waits for good news instead of relying
+   on the mini to send bad news. If sending the metric fails, the pass still counts and the log
+   says so; the alarm goes off if it keeps failing.
+3. An email when **anything lands in the candidates dead-letter queue** (a candidate the worker
+   failed on three times).
+
+Both alarms email the budget address (`GREENROOM_BUDGET_EMAIL`) and email again when they clear.
+They and their topic are in `GreenroomIngest` (`infra/lib/ingest-alerts.ts`) and cost nothing:
+two alarms, one metric and a few emails are inside the free tier.
 
 A site that needs a browser or says no in robots.txt is a known gap, not a failure.
 
@@ -127,7 +144,18 @@ The user has no console password, no groups and only this policy:
 
 `ListBucket` is there because S3 answers "forbidden" instead of "not found" for a missing file
 without it, and the first pass looks for a `latest.json` that doesn't exist yet. Step 8 adds
-`cloudwatch:PutMetricData`, limited by a `cloudwatch:namespace` condition to `Greenroom/Ingest`.
+`cloudwatch:PutMetricData`, limited by a `cloudwatch:namespace` condition to `Greenroom/Ingest`
+(written in `GreenroomIngestRunner`, deployed with step 8):
+
+```json
+{
+  "Sid": "ReportSuccessfulPasses",
+  "Effect": "Allow",
+  "Action": "cloudwatch:PutMetricData",
+  "Resource": "*",
+  "Condition": { "StringEquals": { "cloudwatch:namespace": "Greenroom/Ingest" } }
+}
+```
 
 ### How the job reads the key
 
@@ -188,18 +216,29 @@ never falls back to another identity.
 6. 🔑 **One real pass by hand, for one venue,** writing to the real database. Highland
    Brewing is the smallest (10 events, one page). Then check the events through the REST API and that the dead-letter queue is
    empty. Then one full pass.
-7. 🔑 **Install the job.** Use a separate clone that only follows `main`, such as
-   `~/Services/greenroom`, so switching branches during development can't change or break it. Fill
-   in the template, save it as `~/Library/LaunchAgents/dev.greenroom.ingest.plist` and load it:
+7. 🔑 **Install the job,** after step 8 is deployed (otherwise the first metric is refused and
+   every pass logs a warning). On the mini, in the user's own login session (not over SSH: the
+   job must be loaded into the GUI session to read the Keychain). The two values are stack
+   outputs; read them with the admin profile, then rehearse and install:
 
    ```bash
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.greenroom.ingest.plist
+   export GREENROOM_GATEWAY_URL=$(aws cloudformation describe-stacks --profile greenroom --stack-name GreenroomIngest --query "Stacks[0].Outputs[?OutputKey=='GatewayUrl'].OutputValue" --output text)
+   export GREENROOM_ARTIFACTS_BUCKET=$(aws cloudformation describe-stacks --profile greenroom --stack-name GreenroomData --query "Stacks[0].Outputs[?OutputKey=='ArtifactsBucketName'].OutputValue" --output text)
+   agents/ingest/launchd/install.sh --dry-run
+   agents/ingest/launchd/install.sh
    ```
 
+   The script clones the repo to `~/Services/greenroom` (if it isn't there), runs `uv sync`, fills
+   in the template, saves it as `~/Library/LaunchAgents/dev.greenroom.ingest.plist` and loads it.
+   **Loading starts a real pass at once** (`RunAtLoad`). Run it again to change the plist.
    Also set Ollama to open at login.
 
-8. 🔑 **Add the email alarm** (CloudWatch metric, alarm, SNS topic, one permission), plus an alarm
-   for anything in the dead-letter queue. Confirm the subscription email, then test it by leaving
-   the job unloaded for 30 hours.
+8. 🔑 **Deploy the alarms** (written: SNS topic, two alarms, one permission). Merging to `main`
+   deploys them. AWS then sends a "Subscription Confirmation" email to the budget address:
+   **click its link**, or no alarm email is ever delivered. The no-success alarm goes off within
+   minutes of the deploy, since no pass has reported yet; an email is sent only when an alarm
+   changes state, so one sent before the link is clicked is lost. The first successful pass
+   clears it and sends an "OK" email, which tests the whole path.
 
-To stop it all: `launchctl bootout gui/$(id -u)/dev.greenroom.ingest`, then disable the key.
+To stop it all: `agents/ingest/launchd/uninstall.sh` (or
+`launchctl bootout gui/$(id -u)/dev.greenroom.ingest`), then disable the key.

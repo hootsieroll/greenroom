@@ -26,14 +26,22 @@ class Job:
         self.folder = folder
         self.passes = 0
         self.told: list[str] = []
+        self.reported = 0
+        self.report_problem: str | None = None
 
     def start(self, now: datetime, problem: str | None = None, ollama: str | None = None) -> int:
         def run(arguments: list[str], log: Path) -> str | None:
             self.passes += 1
             return problem
 
+        def report() -> str | None:
+            self.reported += 1
+            return self.report_problem
+
         wake: Callable[[Settings], str | None] = lambda _settings: ollama  # noqa: E731
-        return run_daily(SETTINGS, self.folder, now, [], wake=wake, run=run, tell=self.told.append)
+        return run_daily(
+            SETTINGS, self.folder, now, [], wake=wake, run=run, tell=self.told.append, report=report
+        )
 
 
 @pytest.fixture
@@ -58,6 +66,29 @@ def test_a_failed_pass_is_retried_and_reported_once_a_day(job: Job) -> None:
     assert read_state(job.folder).last_problem is None
     job.start(NOW + timedelta(days=1), problem="Gateway said no")
     assert len(job.told) == 2
+
+
+def test_only_a_success_is_reported_to_cloudwatch(job: Job) -> None:
+    job.start(NOW, problem="Gateway said no")
+    assert job.reported == 0
+    job.start(NOW + timedelta(hours=4))
+    job.start(NOW + timedelta(hours=8))  # the day is already done: no second report
+    assert job.reported == 1
+
+
+def test_a_failed_report_is_logged_but_the_pass_still_counts(job: Job) -> None:
+    job.report_problem = "couldn't report the success to CloudWatch: EndpointConnectionError"
+    assert job.start(NOW) == 0
+    assert read_state(job.folder).last_success == NOW.date().isoformat()
+    assert job.told == []  # the alarm, not a notification, deals with reports that never arrive
+    (log,) = job.folder.glob("run-*.log")
+    assert "warning: couldn't report the success" in log.read_text()
+
+
+def test_the_metric_is_the_one_the_alarm_watches() -> None:
+    alerts = (Path(__file__).parents[3] / "infra" / "lib" / "ingest-alerts.ts").read_text()
+    assert f'INGEST_METRIC_NAMESPACE = "{daily.METRIC_NAMESPACE}"' in alerts
+    assert f'PASS_SUCCEEDED_METRIC = "{daily.PASS_SUCCEEDED_METRIC}"' in alerts
 
 
 def test_the_pass_still_runs_without_ollama_but_is_not_a_success(job: Job) -> None:
@@ -122,8 +153,8 @@ def test_known_gaps_are_not_problems_but_failures_are() -> None:
 
 def test_the_launchd_template_is_valid_and_runs_the_wrapper() -> None:
     plist = plistlib.loads(TEMPLATE.read_bytes())
-    assert plist["ProgramArguments"][-4:] == [
-        "-m", "greenroom_ingest.daily", "--profile", "greenroom-ingest",
+    assert plist["ProgramArguments"][-3:] == [
+        "__CLONE__/agents/ingest/launchd/run-daily.sh", "--profile", "greenroom-ingest",
     ]  # fmt: skip
     assert plist["EnvironmentVariables"]["GREENROOM_EXTRACTOR"] == "schematron"
     assert plist["RunAtLoad"] is True

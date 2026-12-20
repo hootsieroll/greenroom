@@ -3,6 +3,7 @@ import { App } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../lib/app.js";
+import { INGEST_METRIC_NAMESPACE } from "../lib/ingest-alerts.js";
 import { RUNNER_USER_NAME } from "../lib/ingest-runner-stack.js";
 
 const cdkJson = JSON.parse(readFileSync(new URL("../cdk.json", import.meta.url), "utf8")) as {
@@ -35,7 +36,7 @@ describe("GreenroomIngestRunner", () => {
     });
   });
 
-  it("may only call the ingest tools and keep snapshots", () => {
+  it("may only call the ingest tools, keep snapshots and report successful passes", () => {
     const [policy] = Object.values(template.findResources("AWS::IAM::Policy"));
     expect(policy?.Properties.Users).toEqual([{ Ref: template.getResourceId("AWS::IAM::User") }]);
     expect(policy?.Properties.PolicyDocument.Statement).toEqual([
@@ -56,6 +57,13 @@ describe("GreenroomIngestRunner", () => {
         Effect: "Allow",
         Action: "s3:ListBucket",
         Resource: { "Fn::Join": ["", ["arn:aws:s3:::", bucket]] },
+      },
+      {
+        Sid: "ReportSuccessfulPasses",
+        Effect: "Allow",
+        Action: "cloudwatch:PutMetricData",
+        Resource: "*",
+        Condition: { StringEquals: { "cloudwatch:namespace": INGEST_METRIC_NAMESPACE } },
       },
     ]);
   });
