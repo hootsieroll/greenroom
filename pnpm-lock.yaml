@@ -370,6 +370,9 @@ importers:
       '@greenroom/api':
         specifier: workspace:*
         version: link:../apps/api
+      '@greenroom/web':
+        specifier: workspace:*
+        version: link:../apps/web
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.7

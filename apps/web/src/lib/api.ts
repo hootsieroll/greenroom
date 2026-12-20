@@ -5,9 +5,12 @@ import { useEffect, useState } from "react";
 
 export type { Event, Venue };
 
-/** The public REST API (GreenroomApi). Set at build time; defaults to the live stage. */
+/**
+ * The public REST API (GreenroomApi). Set at build time; unset or empty means the live stage,
+ * which is what CI deploys (its URL is stable while the HttpApi is not replaced).
+ */
 export const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "https://wmhu5uho61.execute-api.us-east-1.amazonaws.com"
+  process.env.NEXT_PUBLIC_API_URL || "https://wmhu5uho61.execute-api.us-east-1.amazonaws.com"
 ).replace(/\/$/, "");
 
 export interface EventList {

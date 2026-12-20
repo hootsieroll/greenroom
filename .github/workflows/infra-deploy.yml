@@ -10,7 +10,9 @@ on:
       - "packages/contracts/**"
       - "packages/db/**"
       - "apps/api/**"
+      - "apps/web/**"
       - "pnpm-lock.yaml"
+      - "turbo.json"
       - ".github/workflows/infra-deploy.yml"
   workflow_dispatch:
 
@@ -54,7 +56,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # Gate the deploy on the stack's own tests (trust policies, budget, cdk-nag).
-      # Turborepo builds apps/api (the Lambda bundle the API stack deploys) before the tests.
+      # Turborepo first builds what the stacks deploy: apps/api (the Lambda bundles) and
+      # apps/web (the static export in apps/web/out, with the live API URL baked in).
       - run: pnpm turbo run test --filter=@greenroom/infra
 
       - uses: aws-actions/configure-aws-credentials@v4
@@ -63,5 +66,18 @@ jobs:
           role-session-name: greenroom-infra-deploy-${{ github.run_id }}
           aws-region: us-east-1
 
+      # GreenroomWeb uploads apps/web/out to its bucket and invalidates CloudFront as part of
+      # the deploy (BucketDeployment, ADR-004), so a web-only change ships here too.
       - name: cdk deploy
-        run: pnpm --filter @greenroom/infra exec cdk deploy --all --require-approval never --no-color
+        run: pnpm --filter @greenroom/infra exec cdk deploy --all --require-approval never --no-color --outputs-file "$RUNNER_TEMP/cdk-outputs.json"
+
+      - name: Job summary
+        run: |
+          SITE_URL=$(jq -r '.GreenroomWeb.SiteUrl // empty' "$RUNNER_TEMP/cdk-outputs.json")
+          API_URL=$(jq -r '.GreenroomApi.ApiUrl // empty' "$RUNNER_TEMP/cdk-outputs.json")
+          {
+            echo "## Deployed"
+            echo
+            echo "- Website: ${SITE_URL:-(no output)}"
+            echo "- API: ${API_URL:-(no output)}"
+          } >> "$GITHUB_STEP_SUMMARY"
