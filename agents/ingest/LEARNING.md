@@ -235,6 +235,188 @@ assertion library; on failure pytest shows both sides (no `expect(...).toBe(...)
 - `subprocess.run([...], check=True)` ≈ `execFileSync` that throws on a non-zero exit.
 - Catch by type: `except ModuleNotFoundError:` (≈ `catch (e) { if (!(e instanceof X)) throw e }`).
 
+## 13. Dataclasses: plain typed records
+
+pydantic is for data that crosses a boundary and must be validated. For our own in-memory
+records we use the standard library's `@dataclass`, which writes the constructor for you:
+
+```python
+@dataclass(frozen=True)
+class FetchResult:            # ≈ type FetchResult = Readonly<{ url: string; status: number; ... }>
+    url: str
+    status: int
+    body: bytes
+    from_cache: bool = False  # a default makes the argument optional
+```
+
+- `FetchResult(url, 200, b"...")` builds one; fields can also be passed by name.
+- `frozen=True` ≈ `Readonly<...>`: assigning to a field raises. `replace(obj, field=new)`
+  (from `dataclasses`) returns a changed copy, like `{ ...obj, field: new }`. See
+  `settings_from_env()` in [config.py](src/greenroom_ingest/config.py).
+- A mutable default needs `field(default_factory=list)`; `= []` would share one list across
+  every instance (a classic Python trap). See `ParsedEvent` in
+  [structured.py](src/greenroom_ingest/structured.py).
+- No validation happens. If the data came from outside, use pydantic instead.
+
+## 14. `Protocol`: interfaces by shape
+
+TypeScript is structurally typed: anything with the right methods fits an interface. Python's
+`Protocol` gives pyright the same rule:
+
+```python
+class Fetcher(Protocol):                       # interface Fetcher {
+    async def fetch(self, url: str) -> FetchResult: ...   #   fetch(url: string): Promise<FetchResult> }
+```
+
+`PoliteFetcher` never says it implements `Fetcher`; it just has a matching `fetch`, so it
+fits. Tests pass a tiny `DictFetcher` with the same method and no network. The specialist,
+snapshot store, browser and model extractor are all `Protocol`s, which is how the whole
+pipeline runs offline in `tests/` and `evals/`. The `...` body means "no implementation here".
+
+## 15. `async`/`await` and asyncio
+
+Same keywords, same idea as JS, with two differences:
+
+1. **Nothing runs until you await it.** Calling an `async def` returns a *coroutine*, a paused
+   function. In JS a Promise starts immediately; in Python, `fetch(url)` alone does nothing.
+2. **There's no event loop until you start one.** `asyncio.run(main())` in
+   [cli.py](src/greenroom_ingest/cli.py) creates the loop, runs `main` and closes it (Node
+   always has a loop running).
+
+| JS | asyncio |
+| --- | --- |
+| `await Promise.all([a(), b()])` | `await asyncio.gather(a(), b())` |
+| `p-limit(3)` | `sem = asyncio.Semaphore(3)` then `async with sem: ...` |
+| a mutex (`async-mutex`) | `asyncio.Lock()`: `async with lock: ...` |
+| `setTimeout` promise | `await asyncio.sleep(seconds)` |
+
+The orchestrator runs sources with `gather` under a `Semaphore` (at most 3 at once), and
+[fetch.py](src/greenroom_ingest/fetch.py) keeps one `Lock` per host so two pages from the
+same site are never fetched at the same time, with a delay between them.
+
+`async with` is the async form of `with` (section 10): `async with Client(server) as client:`
+connects, and disconnects when the block ends.
+
+Tests: `@pytest.mark.anyio` on an `async def test_...` lets pytest await it. The
+`anyio_backend` fixture in [tests/conftest.py](tests/conftest.py) picks asyncio.
+
+## 16. More decorators: `@property`, `@cache`, `@tool`
+
+- `@property` makes a method read like a field: `result.text` instead of `result.text()`
+  (≈ a TS `get text()`). See `FetchResult.text`.
+- `@cache` (from `functools`) memoizes a function: the first call runs, later calls with the
+  same arguments return the saved result. `load_seed_venues()` in
+  [seed.py](src/greenroom_ingest/seed.py) runs Node only once per process.
+- `@tool` (from Strands) reads a function's type hints and docstring and turns it into a
+  tool the model can call. See `run_specialist` in
+  [orchestrator.py](src/greenroom_ingest/orchestrator.py).
+
+## 17. Generics, `TypeVar` and `Callable`
+
+```python
+OutT = TypeVar("OutT", bound=BaseModel)        # <OutT extends BaseModel>
+async def _call(self, name: str, args: BaseModel, out: type[OutT]) -> OutT: ...
+Saver = Callable[[FetchResult], str]           # type Saver = (page: FetchResult) => string
+```
+
+`TypeVar` declares a type parameter; `bound=` is TS's `extends`. In
+[tools_client.py](src/greenroom_ingest/tools_client.py) one `_call` validates any tool's
+output into the right model type. `Callable[[args], result]` is a function type.
+
+`cast("S3Client", value)` ≈ `value as S3Client`: it only informs the type checker and does
+nothing at runtime. `if TYPE_CHECKING:` imports a module for type hints only (≈
+`import type`), so the runtime never loads it.
+
+## 18. `try` / `except` / `else` / `finally`
+
+```python
+try:
+    page = await self._fetcher.fetch(url)
+except RobotsDisallowed:          # catch (e) { if (e instanceof RobotsDisallowed) ... }
+    result.status = "blocked_by_robots"
+    return result
+except FetchBlocked:
+    ...
+else:                             # runs only if nothing was raised
+    ...
+finally:                          # always runs, like JS
+    ...
+```
+
+Several `except` clauses replace `instanceof` chains, and errors you don't name keep
+propagating. `raise X from err` keeps the original error as the cause (≈ `new X(msg, { cause: err })`).
+Custom errors are just classes: `class FetchBlocked(FetchError): ...`.
+
+## 19. Small idioms you'll see everywhere
+
+- `next((e for e in events if e.title), None)` ≈ `events.find(e => e.title) ?? null`.
+- `any(x > 0 for x in xs)` / `all(...)` ≈ `xs.some(...)` / `xs.every(...)`.
+- Sets: `a & b` (intersection), `a | b` (union), `a - b` (difference). The eval matcher uses
+  `&` to compare titles by shared words.
+- `d.get("key", default)` ≈ `d.key ?? default` for dicts. `d.setdefault(k, v)` returns
+  `d[k]`, first storing `v` if the key is missing.
+- `enumerate(xs)` ≈ `xs.entries()`, and `zip(a, b)` pairs two lists.
+- `x or y` returns `x` if it's truthy, else `y` (≈ `x || y`). Empty strings, lists and dicts
+  are falsy, as is `0`.
+- Slicing: `text[:24000]` ≈ `text.slice(0, 24000)`; `xs[i:i + 25]` is one batch of 25.
+
+## 20. argparse: a CLI in the standard library
+
+[cli.py](src/greenroom_ingest/cli.py) declares its flags with `argparse` (≈ commander or
+yargs): `parser.add_argument("--dry-run", action="store_true")` makes a boolean flag, and
+`action="append"` lets `--only` repeat. `parse_args()` returns an object with one attribute
+per flag (`args.dry_run`; dashes become underscores). `[project.scripts]` in
+`pyproject.toml` makes `uv run greenroom-ingest` call `main()` (≈ `"bin"` in package.json).
+
+## 21. pytest fixtures
+
+A fixture is a function pytest calls for you when a test names it as a parameter:
+
+```python
+@pytest.fixture
+def anyio_backend() -> str:      # any test with an `anyio_backend` parameter gets "asyncio"
+    return "asyncio"
+```
+
+Built-in fixtures help too: `tmp_path` is a fresh temporary folder per test (`test_fetch.py`
+uses it for the disk cache). `conftest.py` is where shared fixtures live; pytest loads it
+automatically (≈ a vitest `setupFiles` entry, but scoped to its folder).
+
+`autouse=True` runs a fixture for every test in the file without naming it (≈ `beforeEach`).
+pytest's built-in `monkeypatch` changes an environment variable or attribute and puts it back
+afterwards (≈ `vi.stubEnv` / `vi.spyOn`). `test_settings.py` uses both.
+
+`@pytest.mark.parametrize(("text", "expected"), [(..., ...), ...])` runs one test once per
+tuple (≈ `it.each`). `test_schematron.py` uses it for dates and times, where each odd format
+found on a real page becomes one more line.
+
+## 22. Regular expressions and literal types
+
+- `re.compile(r"\b(\d{1,2})")` ≈ `/\b(\d{1,2})/`. The `r` prefix means a raw string: backslashes
+  stay as they are. Flags are arguments: `re.I` ≈ `/i`.
+- `pattern.search(text)` ≈ `text.match(/.../)`: a match object or `None`. `m[0]` is the whole
+  match, `m[1]` the first group. `pattern.finditer(text)` ≈ `text.matchAll(/.../g)`.
+- `if found := pattern.search(text):` assigns and tests in one step (the "walrus" operator).
+- `Literal["bedrock", "schematron"]` ≈ the union type `"bedrock" | "schematron"`. Unlike in
+  TypeScript it still exists at run time: `get_args(ExtractorName)` gives the tuple of names,
+  so `config.py` writes the list once and uses it for the type, the check and the CLI flag.
+- `cast(ExtractorName, value)` ≈ `value as ExtractorName`: it checks nothing, so check first.
+
+## 23. Generators that pause
+
+A function with `yield` in it doesn't run when called. It returns a generator, which runs up to
+the `yield`, hands over a value and waits there (≈ `function*`). Two places use that pause:
+
+- `@asynccontextmanager` ([gateway.py](src/greenroom_ingest/gateway.py)): code before the `yield`
+  runs when `async with` opens, the yielded value is what `as client` gets, and code after it runs
+  on the way out, errors included.
+- `SignedRequests.auth_flow`: the HTTP library runs it up to the `yield`, sends the request it
+  was given, and could hand the response back in.
+
+`subprocess.run([...], timeout=3600)` ([daily.py](src/greenroom_ingest/daily.py)) starts another
+program and waits (≈ `spawnSync`). Passing a list, not one string, means no shell is involved, so
+nothing in the arguments needs quoting.
+
 ## Try this
 
 1. `uv run python` then:
@@ -248,3 +430,14 @@ assertion library; on failure pytest shows both sides (no `expect(...).toBe(...)
    and run `uv run pyright`. Then revert.
 5. Rewrite `collect_cases()` with plain nested `for` loops and `cases.append(...)`. Which do
    you find easier to read?
+6. `uv run greenroom-ingest --dry-run --no-model --only jack-of-the-wood --show-candidates`
+   runs one venue end to end. Note the pause between requests: that's the per-host `Lock`
+   and the site's `Crawl-delay`.
+7. In `uv run python`, try `import asyncio` then `async def f(): print("ran")` and call
+   `f()` without awaiting it. Nothing prints. Now try `asyncio.run(f())`.
+8. In `uv run python`: `from datetime import date`, then
+   `from greenroom_ingest.schematron import parse_shown_date`, then
+   `parse_shown_date("Jan 3", date(2026, 12, 12))`. Why is the year 2027? Find a date format it
+   can't read and add it to the `parametrize` list in `test_schematron.py`.
+9. Add a field to `ParsedEvent` with a list default written as `= []` and run pyright and
+   ruff. Read what they say, then revert.

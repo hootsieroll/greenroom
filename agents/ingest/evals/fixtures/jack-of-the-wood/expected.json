@@ -1,0 +1,34 @@
+[
+  {
+    "title": "OLD-TIME JAM",
+    "startsAt": "2026-12-09T17:00:00-05:00",
+    "status": "scheduled"
+  },
+  {
+    "title": "BLUEGRASS JAM",
+    "startsAt": "2026-12-10T19:00:00-05:00",
+    "status": "scheduled",
+    "performers": ["Drew Matulich"]
+  },
+  {
+    "title": "Grassy Creek Bluegrass Band",
+    "startsAt": "2026-12-11T20:30:00-05:00",
+    "status": "scheduled",
+    "price.isFree": false,
+    "price.min": 10,
+    "performers": ["Grassy Creek Bluegrass Band"]
+  },
+  {
+    "title": "Warren Haynes Presents: Christmas Jam by Day 2026",
+    "startsAt": "2026-12-12T11:00:00-05:00",
+    "status": "scheduled"
+  },
+  {
+    "title": "Utility Players",
+    "startsAt": "2026-12-12T20:30:00-05:00",
+    "status": "scheduled",
+    "price.isFree": false,
+    "price.min": 10,
+    "performers": ["Utility Players"]
+  }
+]

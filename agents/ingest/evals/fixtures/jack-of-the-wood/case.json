@@ -1,0 +1,31 @@
+{
+  "source": {
+    "sourceId": "src_jack-of-the-wood_1",
+    "type": "venue_site",
+    "url": "https://jackofthewood.com/events/",
+    "name": "Jack of the Wood events",
+    "venueId": "ven_jack-of-the-wood"
+  },
+  "now": "2026-12-08T02:31:26+00:00",
+  "maxDetailPages": 5,
+  "pages": {
+    "https://jackofthewood.com/events/": "000.html",
+    "https://jackofthewood.com/events/old-time-jam-4-2026-09-02-2026-09-09-2026-09-16-2026-09-23-2026-09-30-2026-10-07-2026-10-14-2026-10-21-2026-10-28-2026-11-04-2026-11-11-2026-11-18-2026-11-25-2026-12-02-2026-12-09/": "001.html",
+    "https://jackofthewood.com/events/bluegrass-jam-3-2026-12-10/": "002.html",
+    "https://jackofthewood.com/events/grassy-creek-bluegrass-band/": "003.html",
+    "https://jackofthewood.com/events/warren-haynes-presents-christmas-jam-by-day-2026/": "004.html",
+    "https://jackofthewood.com/events/utility-players-4/": "005.html"
+  },
+  "contentTypes": {
+    "https://jackofthewood.com/events/": "text/html; charset=UTF-8",
+    "https://jackofthewood.com/events/old-time-jam-4-2026-09-02-2026-09-09-2026-09-16-2026-09-23-2026-09-30-2026-10-07-2026-10-14-2026-10-21-2026-10-28-2026-11-04-2026-11-11-2026-11-18-2026-11-25-2026-12-02-2026-12-09/": "text/html; charset=UTF-8",
+    "https://jackofthewood.com/events/bluegrass-jam-3-2026-12-10/": "text/html; charset=UTF-8",
+    "https://jackofthewood.com/events/grassy-creek-bluegrass-band/": "text/html; charset=UTF-8",
+    "https://jackofthewood.com/events/warren-haynes-presents-christmas-jam-by-day-2026/": "text/html; charset=UTF-8",
+    "https://jackofthewood.com/events/utility-players-4/": "text/html; charset=UTF-8"
+  },
+  "blocked": [],
+  "contentSignals": {},
+  "expectStatus": "submitted",
+  "expectMethod": "jsonld_detail"
+}

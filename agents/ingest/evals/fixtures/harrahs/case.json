@@ -1,0 +1,33 @@
+{
+  "source": {
+    "sourceId": "src_harrahs-cherokee-center-asheville_1",
+    "type": "venue_site",
+    "url": "https://www.harrahscherokeecenterasheville.com/events-tickets/",
+    "name": "Harrah's Cherokee Center events",
+    "venueId": "ven_harrahs-cherokee-center-asheville"
+  },
+  "now": "2026-12-08T02:31:49+00:00",
+  "maxDetailPages": 5,
+  "pages": {
+    "https://www.harrahscherokeecenterasheville.com/events-tickets/": "000.html",
+    "https://www.harrahscherokeecenterasheville.com/events/2026-nutcracker-magical-christmas-ballet/": "001.html",
+    "https://www.harrahscherokeecenterasheville.com/events/matthew-west-come-home-for-christmas-live-on-tour/": "002.html",
+    "https://www.harrahscherokeecenterasheville.com/events/warren-haynes-presents-christmas-jam-2026/": "003.html"
+  },
+  "contentTypes": {
+    "https://www.harrahscherokeecenterasheville.com/events-tickets/": "text/html; charset=UTF-8",
+    "https://www.harrahscherokeecenterasheville.com/events/2026-nutcracker-magical-christmas-ballet/": "text/html; charset=UTF-8",
+    "https://www.harrahscherokeecenterasheville.com/events/matthew-west-come-home-for-christmas-live-on-tour/": "text/html; charset=UTF-8",
+    "https://www.harrahscherokeecenterasheville.com/events/warren-haynes-presents-christmas-jam-2026/": "text/html; charset=UTF-8"
+  },
+  "blocked": [],
+  "contentSignals": {
+    "search": "yes",
+    "ai-train": "no",
+    "use": "reference"
+  },
+  "expectStatus": "submitted",
+  "expectMethod": "model",
+  "needsModel": true,
+  "expectStatusWithoutModel": "needs_model"
+}

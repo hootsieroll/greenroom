@@ -1,0 +1,2 @@
+# Local runs: HTTP cache and dry-run snapshots (see src/greenroom_ingest/cli.py)
+.local/

@@ -1,0 +1,54 @@
+[
+  {
+    "title": "Holiday Movie Night",
+    "startsAt": "2026-12-07T18:00:00-05:00",
+    "ticketUrl": "https://www.etix.com/ticket/p/41093249/holiday-movie-night-asheville-grey-eagle-music-hall-special-events?partner_id=100",
+    "ageRestriction": "all_ages",
+    "status": "scheduled",
+    "price.isFree": true
+  },
+  {
+    "title": "Isaac Hadden x New Dawn Starkestra",
+    "startsAt": "2026-12-08T20:00:00-05:00",
+    "doorsAt": "2026-12-08T19:00:00-05:00",
+    "ticketUrl": "https://www.etix.com/ticket/p/86443008/isaac-hadden-x-new-dawn-starkestra-asheville-grey-eagle-music-hall-special-events?partner_id=100",
+    "ageRestriction": "all_ages",
+    "status": "scheduled",
+    "price.isFree": false,
+    "price.min": 20.04,
+    "performers": ["Isaac Hadden", "New Dawn Starkestra"]
+  },
+  {
+    "title": "A BeLoved Holiday",
+    "startsAt": "2026-12-09T19:00:00-05:00",
+    "doorsAt": "2026-12-09T18:00:00-05:00",
+    "ticketUrl": "https://www.etix.com/ticket/p/91118875/a-beloved-holiday-asheville-grey-eagle-music-hall-special-events?partner_id=100",
+    "ageRestriction": "all_ages",
+    "status": "scheduled",
+    "price.isFree": false,
+    "price.min": 11.30,
+    "performers": ["Como el MAR & The Marmeladies", "Adama Dembele & Friends", "Strong Fire", "ANZA"]
+  },
+  {
+    "title": "Big Blue w/ Derian Blane",
+    "startsAt": "2026-12-10T20:00:00-05:00",
+    "doorsAt": "2026-12-10T19:00:00-05:00",
+    "ticketUrl": "https://www.etix.com/ticket/p/92549644/big-blue-wderian-blane-asheville-grey-eagle-music-hall-special-events?partner_id=100",
+    "ageRestriction": "all_ages",
+    "status": "scheduled",
+    "price.isFree": false,
+    "price.min": 11.30,
+    "performers": ["Big Blue", "Derian Blane"]
+  },
+  {
+    "title": "Chatham County Line: “Winter Wilder” Holiday Tour 2026",
+    "startsAt": "2026-12-11T20:00:00-05:00",
+    "ticketUrl": "https://www.etix.com/ticket/p/65028837/chatham-county-linewinter-wilderholiday-tour-2026-asheville-grey-eagle-music-hall?partner_id=100",
+    "ageRestriction": "all_ages",
+    "status": "scheduled",
+    "price.isFree": false,
+    "price.min": 25.60,
+    "price.max": 30.75,
+    "performers": ["Chatham County Line"]
+  }
+]

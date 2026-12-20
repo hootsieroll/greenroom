@@ -2,9 +2,12 @@
 
 Run it with ``uv run python scripts/codegen.py`` (or ``pnpm codegen`` from this folder).
 
-Input:  ../../packages/contracts/schema/*.schema.json  (one per type; schema/tools/ is skipped)
-Output: src/greenroom_ingest/contracts/<name>.py        (one module per schema file)
-        src/greenroom_ingest/contracts/__init__.py      (re-exports models + a MODELS table)
+Input:  ../../packages/contracts/schema/*.schema.json        (one per type)
+        ../../packages/contracts/schema/tools/*.schema.json  (MCP tool inputs and outputs)
+Output: src/greenroom_ingest/contracts/<name>.py              (one module per schema file)
+        src/greenroom_ingest/contracts/__init__.py            (re-exports models + a MODELS table)
+        src/greenroom_ingest/contracts/tools/<tool>_<io>.py   (one module per tool schema)
+        src/greenroom_ingest/contracts/tools/__init__.py      (re-exports + a TOOLS table)
 
 The schema files reference each other with relative ``$ref``s, so each class is generated
 exactly once and other modules import it. The output is deterministic (sorted input, no
@@ -116,6 +119,80 @@ def preprocess(schema: Json, enums: dict[str, Json]) -> Json:
     return cast("Json", walk(schema))
 
 
+def preprocess_tool(schema: Json) -> Json:
+    """Return a copy of one MCP tool schema, rewritten for the generator.
+
+    Tool schemas are emitted flattened (no ``$ref``, ADR-005), so enums such as SourceType
+    appear inline, each still carrying its ``title``. With ``--use-title-as-name`` a titled
+    enum becomes a wrapper class read through ``.root``; dropping the title below the top
+    level makes it a plain ``Literal[...]`` instead, the same as in the main models. URL
+    fields get the same ``HttpUrl`` treatment as in ``preprocess``.
+    """
+
+    def walk(node: Any, top: bool) -> Any:
+        if isinstance(node, list):
+            return [walk(item, False) for item in cast("list[Any]", node)]
+        if not isinstance(node, dict):
+            return node
+        out: Json = {key: walk(value, False) for key, value in cast("Json", node).items()}
+        if not top and "enum" in out:
+            out.pop("title", None)
+        if out.get("format") == "uri" and out.get("pattern") == "^https?://":
+            del out["pattern"]
+            out["x-python-type"] = "pydantic.HttpUrl"
+        return out
+
+    return cast("Json", walk(schema, True))
+
+
+def tool_module(schema_file: Path) -> str:
+    """get_sources.input.schema.json -> get_sources_input."""
+    return stem_of(schema_file).replace(".", "_")
+
+
+def write_tools_init(out_dir: Path, titles: dict[str, str]) -> None:
+    """Write contracts/tools/__init__.py: re-export every tool model, plus TOOLS by tool name."""
+    lines = [
+        HEADER,
+        '"""Pydantic models for the MCP tool inputs and outputs."""',
+        "",
+        "from pydantic import BaseModel",
+        "",
+    ]
+    for module, cls in titles.items():
+        lines.append(f"from .{module} import {cls}")
+    # TOOLS maps each MCP tool name to its (input model, output model) pair.
+    tool_names = sorted({module.rsplit("_", 1)[0] for module in titles})
+    lines += ["", "TOOLS: dict[str, tuple[type[BaseModel], type[BaseModel]]] = {"]
+    lines += [
+        f'    "{name}": ({titles[name + "_input"]}, {titles[name + "_output"]}),'
+        for name in tool_names
+    ]
+    lines += ["}", "", "__all__ = ["]
+    lines += [f'    "{name}",' for name in sorted([*titles.values(), "TOOLS"])]
+    lines += ["]", ""]
+    (out_dir / "__init__.py").write_text("\n".join(lines), encoding="utf-8")
+
+
+def generate(input_dir: Path, output_dir: Path) -> None:
+    """Run datamodel-codegen over a folder of prepared JSON Schema files."""
+    # subprocess.run ≈ child_process.spawnSync. sys.executable is the venv's python, so
+    # `python -m datamodel_code_generator` uses the version pinned in uv.lock.
+    subprocess.run(
+        [
+            # -W filters one warning: pydantic validates formats such as date-time and
+            # uuid itself, so the generator drops the `pattern` zod emits beside them.
+            sys.executable, "-W", "ignore:Pydantic does not take pattern:UserWarning",
+            "-m", "datamodel_code_generator",
+            "--input", str(input_dir),
+            "--output", str(output_dir),
+            "--custom-file-header", HEADER,
+            *CODEGEN_FLAGS,  # `*list` spreads, exactly like `...array` in JS
+        ],
+        check=True,  # raise if the command exits non-zero (spawnSync just returns status)
+    )  # fmt: skip
+
+
 def write_init(titles: dict[str, str]) -> None:
     """Write contracts/__init__.py: re-export every model, plus MODELS keyed by schema stem."""
     lines = [
@@ -144,7 +221,7 @@ def main(argv: list[str]) -> int:
     schema_dir = Path(argv[1]).resolve() if len(argv) > 1 else SCHEMA_DIR
 
     # sorted() makes the order independent of the filesystem: deterministic output.
-    # glob("*.schema.json") is not recursive, so schema/tools/ is skipped.
+    # glob("*.schema.json") is not recursive, so schema/tools/ is handled separately below.
     schema_files = sorted(schema_dir.glob(f"*{SUFFIX}"))
     if not schema_files:
         # print(..., file=sys.stderr) ≈ console.error(...)
@@ -169,26 +246,29 @@ def main(argv: list[str]) -> int:
             (Path(tmp) / f"{stem}.json").write_text(
                 json.dumps(preprocess(schema, enums), indent=2), encoding="utf-8"
             )
-        # subprocess.run ≈ child_process.spawnSync. sys.executable is the venv's python, so
-        # `python -m datamodel_code_generator` uses the version pinned in uv.lock.
-        subprocess.run(
-            [
-                # -W filters one warning: pydantic validates formats such as date-time and
-                # uuid itself, so the generator drops the `pattern` zod emits beside them.
-                sys.executable, "-W", "ignore:Pydantic does not take pattern:UserWarning",
-                "-m", "datamodel_code_generator",
-                "--input", tmp,
-                "--output", str(OUT_DIR),
-                "--custom-file-header", HEADER,
-                *CODEGEN_FLAGS,  # `*list` spreads, exactly like `...array` in JS
-            ],
-            check=True,  # raise if the command exits non-zero (spawnSync just returns status)
-        )  # fmt: skip
+        generate(Path(tmp), OUT_DIR)
 
     # Class name of each module = the schema's "title" (we asked for --use-title-as-name).
     write_init({stem: schema["title"] for stem, schema in models.items()})
     for stem in models:
         print(f"codegen: {stem}{SUFFIX} -> contracts/{module_name(stem)}.py")
+
+    # The MCP tool schemas live one folder down, flattened, one file per input or output.
+    tool_files = sorted((schema_dir / "tools").glob(f"*{SUFFIX}"))
+    if tool_files:
+        tools_out = OUT_DIR / "tools"
+        tool_schemas = {
+            tool_module(f): json.loads(f.read_text(encoding="utf-8")) for f in tool_files
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for module, schema in tool_schemas.items():
+                (Path(tmp) / f"{module}.json").write_text(
+                    json.dumps(preprocess_tool(schema), indent=2), encoding="utf-8"
+                )
+            generate(Path(tmp), tools_out)
+        write_tools_init(tools_out, {m: s["title"] for m, s in tool_schemas.items()})
+        for f in tool_files:
+            print(f"codegen: tools/{f.name} -> contracts/tools/{tool_module(f)}.py")
     return 0
 
 

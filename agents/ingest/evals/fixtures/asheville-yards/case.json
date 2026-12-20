@@ -1,0 +1,25 @@
+{
+  "source": {
+    "sourceId": "src_asheville-yards-amphitheater_1",
+    "type": "venue_site",
+    "url": "https://www.ashevilleyards.com/calendar/",
+    "name": "Asheville Yards calendar",
+    "venueId": "ven_asheville-yards-amphitheater"
+  },
+  "now": "2026-12-08T02:31:32+00:00",
+  "maxDetailPages": 5,
+  "pages": {
+    "https://www.ashevilleyards.com/calendar/": "000.html"
+  },
+  "contentTypes": {
+    "https://www.ashevilleyards.com/calendar/": "text/html; charset=UTF-8"
+  },
+  "blocked": [],
+  "contentSignals": {
+    "search": "yes",
+    "ai-train": "no",
+    "use": "reference"
+  },
+  "expectStatus": "submitted",
+  "expectMethod": "jsonld"
+}

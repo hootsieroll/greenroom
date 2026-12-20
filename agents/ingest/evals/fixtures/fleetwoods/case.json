@@ -1,0 +1,21 @@
+{
+  "source": {
+    "sourceId": "src_fleetwoods_1",
+    "type": "venue_site",
+    "url": "https://fleetwoodschapel.com/calendar-of-events/",
+    "name": "Fleetwood's calendar",
+    "venueId": "ven_fleetwoods"
+  },
+  "now": "2026-12-08T02:32:08+00:00",
+  "maxDetailPages": 5,
+  "pages": {
+    "https://fleetwoodschapel.com/calendar-of-events/": "000.html"
+  },
+  "contentTypes": {
+    "https://fleetwoodschapel.com/calendar-of-events/": "text/html; charset=UTF-8"
+  },
+  "blocked": [],
+  "contentSignals": {},
+  "expectStatus": "needs_browser",
+  "expectMethod": "none"
+}
