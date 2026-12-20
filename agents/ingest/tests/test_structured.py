@@ -106,10 +106,94 @@ def test_reads_ical_and_skips_multi_day_seasons() -> None:
     events = events_from_ical(ICAL, "https://venue.example.com/?ical=1", TZ)
 
     assert [e.title for e in events] == ["The Dead Rabbits"]
-    assert events[0].identity == "abc-1@venue.example.com"
+    # Known by its page, like a JSON-LD event, so both ways of reading it give one key.
+    assert events[0].identity == "https://venue.example.com/event/dead-rabbits/"
     assert events[0].starts_at.isoformat() == "2027-05-02T19:00:00-04:00"  # EDT in May
     assert events[0].age == "all_ages"
     assert events[0].ticket_url is None  # an event page is not a ticket link
+
+
+# Shaped like the Events Manager feed at jackofthewood.com/events.ics: a calendar-level TZID,
+# an all-day entry that also has a TZID, HTML entities escaped once more for iCal ("&amp\;"),
+# and a series whose dates all link to one page.
+EVENTS_MANAGER_ICAL = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//wp-events-plugin.com//7.10.2//EN
+TZID:America/New_York
+X-WR-TIMEZONE:America/New_York
+BEGIN:VEVENT
+UID:12213@venue.example.com
+DTSTART;TZID=America/New_York;VALUE=DATE:20261225
+DTEND;TZID=America/New_York;VALUE=DATE:20261226
+URL:https://venue.example.com/events/closed-for-christmas-5/
+SUMMARY:CLOSED for CHRISTMAS
+END:VEVENT
+BEGIN:VEVENT
+UID:12300@venue.example.com
+DTSTART;TZID=America/New_York:20261231T210000
+DTEND;TZID=America/New_York:20270101T010000
+URL:https://venue.example.com/events/new-years-party/
+SUMMARY:New Years Party Featuring Adrianne Blanks &amp; the Oracles
+DESCRIPTION:\\nDancing &amp\\; a champagne toast\\, all night!\\n\\n
+END:VEVENT
+BEGIN:VEVENT
+UID:12401@venue.example.com
+DTSTART;TZID=America/New_York:20270106T170000
+URL:https://venue.example.com/events/old-time-jam/
+SUMMARY:OLD-TIME JAM
+END:VEVENT
+BEGIN:VEVENT
+UID:12402@venue.example.com
+DTSTART;TZID=America/New_York:20270113T170000
+URL:https://venue.example.com/events/old-time-jam/
+SUMMARY:OLD-TIME JAM
+END:VEVENT
+BEGIN:VTIMEZONE
+TZID:America/New_York
+BEGIN:STANDARD
+DTSTART:20261101T010000
+TZOFFSETFROM:-0400
+TZOFFSETTO:-0500
+TZNAME:EST
+END:STANDARD
+END:VTIMEZONE
+END:VCALENDAR
+"""
+
+
+def test_reads_an_events_manager_feed() -> None:
+    closed, party, jam1, jam2 = events_from_ical(EVENTS_MANAGER_ICAL, LISTING, TZ)
+
+    # VALUE=DATE with a TZID is still a whole day, not a midnight show.
+    assert closed.starts_at.isoformat() == "2026-12-25T00:00:00-05:00"
+    assert closed.uncertain_fields == ["startsAt"]
+    assert is_not_a_show(closed.title)
+
+    assert party.title == "New Years Party Featuring Adrianne Blanks & the Oracles"
+    assert party.description == "Dancing & a champagne toast, all night!"
+    assert party.starts_at.isoformat() == "2026-12-31T21:00:00-05:00"
+    assert party.ends_at is not None
+    assert party.ends_at.isoformat() == "2027-01-01T01:00:00-05:00"
+    assert party.identity == "https://venue.example.com/events/new-years-party/"
+
+    # Two dates on one page: the page can't tell them apart, so each keeps its own UID.
+    assert (jam1.identity, jam2.identity) == ("12401@venue.example.com", "12402@venue.example.com")
+
+
+def test_events_manager_sites_get_their_unlinked_feed() -> None:
+    plugin_css = '<link rel="stylesheet" href="/wp-content/plugins/events-manager/em.min.css">'
+    feed = "https://venue.example.com/events.ics"
+    assert ical_links(soup_of(plugin_css), LISTING) == [feed]
+    # A linked feed comes first; the plugin's own is only a fallback, and listed once.
+    linked = '<a href="https://venue.example.com/feeds/shows.ics">iCal</a>'
+    assert ical_links(soup_of(linked + plugin_css), LISTING) == [
+        "https://venue.example.com/feeds/shows.ics",
+        feed,
+    ]
+    assert ical_links(soup_of(f'<a href="{feed}">x</a>' + plugin_css), LISTING) == [feed]
+    # Other plugins, or a page without one, get no guess.
+    other = '<script src="/wp-content/plugins/the-events-calendar/x.js"></script>'
+    assert ical_links(soup_of(other), LISTING) == []
 
 
 def test_finds_feeds_and_event_links_on_the_listing() -> None:
@@ -223,6 +307,10 @@ def test_free_entry_needs_a_plain_statement_and_no_price(
         ("The Dead South", False),
         ("Skates and the Rinkers", False),
         ("Peggy Ratusz and Daddy Longlegs", False),
+        ("CLOSED for CHRISTMAS", True),
+        ("Closed", True),
+        ("Closed Circuit", False),
+        ("The Doors Are Closed for Good", False),
     ],
 )
 def test_is_not_a_show(title: str, not_a_show: bool) -> None:
