@@ -408,3 +408,54 @@ async def test_listings_that_arent_shows_are_left_out() -> None:
     result, _ = await run_one(DictFetcher({URL: jsonld_page(SHOW, skating)}))
     assert [c.title for c in result.candidates] == ["Juniper Kite"]
     assert "skipped 1 listings that aren't shows" in result.notes
+
+
+# ------------------------------------------------------------------- iCal feeds
+
+FEED = "https://venue.example.com/events.ics"
+EVENTS_MANAGER_PAGE = (
+    '<link rel="stylesheet" href="/wp-content/plugins/events-manager/em.min.css">'
+    '<a href="https://venue.example.com/event/juniper-kite/">Juniper Kite</a>' + "<p>text</p>" * 300
+)
+FEED_TEXT = """BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:101@venue.example.com
+DTSTART;TZID=America/New_York:20261212T210000
+URL:https://venue.example.com/event/juniper-kite/
+SUMMARY:Juniper Kite
+END:VEVENT
+BEGIN:VEVENT
+UID:102@venue.example.com
+DTSTART;TZID=America/New_York;VALUE=DATE:20261225
+DTEND;TZID=America/New_York;VALUE=DATE:20261226
+URL:https://venue.example.com/event/closed/
+SUMMARY:CLOSED for CHRISTMAS
+END:VEVENT
+BEGIN:VEVENT
+UID:103@venue.example.com
+DTSTART;TZID=America/New_York:20270210T170000
+URL:https://venue.example.com/event/old-time-jam/
+SUMMARY:OLD-TIME JAM
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+async def test_an_events_manager_sites_unlinked_feed_is_read_before_its_pages() -> None:
+    fetcher = DictFetcher({URL: EVENTS_MANAGER_PAGE, FEED: FEED_TEXT})
+    result, _ = await run_one(fetcher)
+
+    assert (result.status, result.method) == ("submitted", "ical")
+    assert [c.title for c in result.candidates] == ["Juniper Kite", "OLD-TIME JAM"]
+    assert fetcher.requested == [URL, FEED]  # one feed instead of a page per show
+    assert "skipped 1 listings that aren't shows" in result.notes
+
+
+async def test_a_show_read_from_the_feed_keeps_the_key_its_page_gave_it() -> None:
+    detail = "https://venue.example.com/event/juniper-kite/"
+    from_page, _ = await run_one(DictFetcher({URL: EVENTS_MANAGER_PAGE, detail: jsonld_page(SHOW)}))
+    from_feed, _ = await run_one(DictFetcher({URL: EVENTS_MANAGER_PAGE, FEED: FEED_TEXT}))
+
+    assert from_page.method == "jsonld_detail"  # no feed (404): the pages are read instead
+    assert from_feed.candidates[0].candidate_key == from_page.candidates[0].candidate_key

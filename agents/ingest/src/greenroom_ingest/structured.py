@@ -12,6 +12,7 @@ turns into contract ``EventCandidate``s.
 import html
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any, Literal, cast
@@ -152,8 +153,23 @@ def content_fingerprint(soup: BeautifulSoup) -> str:
     return page_text(soup) + "\n" + ld
 
 
+def _uses_events_manager(soup: BeautifulSoup) -> bool:
+    """True when the page loads the WordPress "Events Manager" plugin's files.
+
+    The plugin always serves the whole calendar at /events.ics, but many themes never link it.
+    """
+    for tag in soup.find_all(["link", "script"]):
+        src = tag.get("href") or tag.get("src")
+        if isinstance(src, str) and "/wp-content/plugins/events-manager/" in src:
+            return True
+    return False
+
+
 def ical_links(soup: BeautifulSoup, base_url: str) -> list[str]:
-    """Links to iCal feeds: <link type="text/calendar">, or anchors to .ics / ?ical=1."""
+    """Links to iCal feeds: <link type="text/calendar">, or anchors to .ics / ?ical=1.
+
+    Last, as a guess: the feed a calendar plugin the page uses always publishes, even unlinked.
+    """
     urls: list[str] = []
     for link in soup.find_all("link", attrs={"type": "text/calendar"}):
         href = link.get("href")
@@ -169,6 +185,9 @@ def ical_links(soup: BeautifulSoup, base_url: str) -> list[str]:
             continue  # only the venue's own feed, never a third party's
         if parts.path.endswith(".ics") or re.search(r"(^|&)ical=1(&|$)", parts.query):
             urls.append(absolute)
+    if _uses_events_manager(soup):
+        # urljoin with an absolute path ("/events.ics") keeps only the scheme and host.
+        urls.append(urljoin(base_url, "/events.ics"))
     return list(dict.fromkeys(urls))  # de-duplicate, keeping order (dicts remember order)
 
 
@@ -285,7 +304,13 @@ _FREE_ENTRY = re.compile(r"(?:^|[.!?]\s+)free (?:and|&) open to (?:all|the publi
 # Listings some venues publish among their shows. Schema.org can't tell them apart (Asheville
 # Yards marks its skating sessions "Event", like its concerts), so titles decide. Kept narrow:
 # a band could be called almost anything.
-_NOT_A_SHOW = re.compile(r"\b(?:ice[- ]?)?skating\b|\b(?:yoga|bingo|run club|trivia night)\b", re.I)
+_NOT_A_SHOW = re.compile(
+    r"\b(?:ice[- ]?)?skating\b|\b(?:yoga|bingo|run club|trivia night)\b"
+    # "CLOSED for CHRISTMAS": the venue's calendar says when it's shut. Only at the very start
+    # and followed by "for" or nothing, so a band called "Closed Circuit" still counts.
+    r"|^\s*closed\s*(?:for\b|$)",
+    re.I,
+)
 
 
 def is_not_a_show(title: str) -> bool:
@@ -505,39 +530,57 @@ def fill_from_event_page(event: ParsedEvent, text: str) -> None:
 # --------------------------------------------------------------------------------- iCal
 
 
-def _as_aware(value: Any, tz: ZoneInfo) -> tuple[datetime, bool] | None:
+def _ical_time(component: Any, name: str, tz: ZoneInfo) -> tuple[datetime, bool] | None:
+    """A DTSTART/DTEND as (aware datetime, date_only), or None when it's missing."""
+    value = component.decoded(name, None)
+    # A property marked VALUE=DATE is a whole day. Some plugins also give it a TZID
+    # ("DTSTART;TZID=America/New_York;VALUE=DATE:20261225"), and then the icalendar library
+    # hands back midnight as a datetime, so the marker is checked as well as the type.
+    prop = component.get(name)
+    marked_date = prop is not None and str(prop.params.get("VALUE", "")).upper() == "DATE"
     # isinstance(x, datetime) must come first: a datetime is also a date in Python.
     if isinstance(value, datetime):
-        return (value if value.tzinfo else value.replace(tzinfo=tz)), False
+        return (value if value.tzinfo else value.replace(tzinfo=tz)), marked_date
     if isinstance(value, date):
         return datetime.combine(value, time(0, 0), tzinfo=tz), True
     return None
 
 
 def events_from_ical(text: str, read_from: str, tz: ZoneInfo) -> list[ParsedEvent]:
-    """Parse an iCal feed. Multi-day all-day entries (an ice rink season) are skipped."""
+    """Parse an iCal feed. Multi-day all-day entries (an ice rink season) are skipped.
+
+    An event is known by its page URL, as in JSON-LD, so a show keeps its candidate key when
+    a venue's shows are read from the feed one day and from their pages another. The feed's
+    UID is used instead when there is no URL, or when several entries share one (a page for a
+    whole series of dates).
+    """
     try:
         calendar = Calendar.from_ical(text)
     except ValueError:
         return []
+    components = cast("list[Any]", calendar.walk("VEVENT"))  # pyright: ignore[reportUnknownMemberType]
+    # Counter counts how often each value appears (≈ a Map of value -> count).
+    url_counts = Counter(str(c.get("URL", "")) for c in components)
     events: list[ParsedEvent] = []
-    for component in cast("list[Any]", calendar.walk("VEVENT")):  # pyright: ignore[reportUnknownMemberType]
+    for component in components:
         title = clean_text(str(component.get("SUMMARY", "")), 300)
-        start = _as_aware(component.decoded("DTSTART", None), tz)
+        start = _ical_time(component, "DTSTART", tz)
         if title is None or start is None:
             continue
         starts_at, date_only = start
-        end = _as_aware(component.decoded("DTEND", None), tz)
+        end = _ical_time(component, "DTEND", tz)
         if date_only and end is not None and (end[0] - starts_at).days > 1:
             continue  # a season or exhibition, not a show
         url = str(component.get("URL", "")) or None
+        uid = str(component.get("UID", "")) or None
+        identity = (url if url and url_counts[url] == 1 else None) or uid or url
         description = clean_text(str(component.get("DESCRIPTION", "")), 5000)
         location = clean_text(str(component.get("LOCATION", "")), 300)
         status_raw = str(component.get("STATUS", "")).upper()
         events.append(
             ParsedEvent(
                 method="ical",
-                identity=str(component.get("UID", "")) or url or f"{title}|{starts_at}",
+                identity=identity or f"{title}|{starts_at}",
                 title=title,
                 starts_at=starts_at,
                 read_from=read_from,
