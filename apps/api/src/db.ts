@@ -6,6 +6,7 @@ import { Signer } from "@aws-sdk/rds-signer";
 import { PrismaClient } from "@greenroom/db/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { PoolConfig } from "pg";
+import { ATTEMPT_MS, WakingPool } from "./waking-pool.js";
 
 /**
  * Connection settings for the `pg` pool under Prisma.
@@ -15,8 +16,7 @@ import type { PoolConfig } from "pg";
  *   password is a 15-minute IAM token, signed locally with the function's role (no network
  *   call), and asked for again on every new connection, so it never goes stale.
  *
- * Aurora can be paused (0 ACU). The first connection then waits ~15 s while it resumes,
- * hence the generous connect timeout.
+ * Aurora can be paused (0 ACU). `WakingPool` keeps trying short connections until it resumes.
  */
 export function poolConfig(env: NodeJS.ProcessEnv = process.env): PoolConfig {
   if (env.DATABASE_URL) {
@@ -37,7 +37,7 @@ export function poolConfig(env: NodeJS.ProcessEnv = process.env): PoolConfig {
     ssl: { rejectUnauthorized: true },
     // One Lambda instance serves one request at a time: one connection is enough.
     max: 1,
-    connectionTimeoutMillis: 25_000,
+    connectionTimeoutMillis: ATTEMPT_MS,
     idleTimeoutMillis: 60_000,
   };
 }
@@ -48,7 +48,15 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
   return value;
 }
 
-/** A Prisma client over `poolConfig(env)`. It connects lazily, on the first query. */
+/** The Prisma driver adapter over `poolConfig(env)`. Disconnecting Prisma closes the pool. */
+export function prismaAdapter(env: NodeJS.ProcessEnv = process.env): PrismaPg {
+  const config = poolConfig(env);
+  // A local database is either there or not: say so at once instead of waiting for it.
+  if (env.DATABASE_URL) return new PrismaPg(config);
+  return new PrismaPg(new WakingPool(config), { disposeExternalPool: true });
+}
+
+/** A Prisma client over `prismaAdapter(env)`. It connects lazily, on the first query. */
 export function createPrismaClient(env: NodeJS.ProcessEnv = process.env): PrismaClient {
-  return new PrismaClient({ adapter: new PrismaPg(poolConfig(env)) });
+  return new PrismaClient({ adapter: prismaAdapter(env) });
 }

@@ -104,8 +104,10 @@ Thresholds and merge rules live in code (ADR-007 will refine them), not in the s
 
 - **Database:** Prisma 7 with the `pg` driver adapter (`src/prisma.service.ts`). On Lambda it
   connects as `greenroom_app` with an RDS IAM auth token over verified TLS: no password and no
-  Secrets Manager call. Locally it uses `DATABASE_URL`. A paused Aurora takes ~15 s to resume,
-  so the first request after a quiet spell is slow.
+  Secrets Manager call. Locally it uses `DATABASE_URL`. A paused Aurora takes ~15 s to resume
+  (30 s or more after a day of quiet). Until then `src/waking-pool.ts` keeps trying short
+  connections, for at most ~23 s because API Gateway gives up at 30 s. If that isn't enough, the
+  answer is a `503` with `Retry-After: 5` (`src/database-unavailable.filter.ts`).
 - **Lambda:** `src/lambda.ts` builds the Nest app once per instance (top-level await) and
   adapts API Gateway HTTP API events with `@codegenie/serverless-express`.
 - **Database setup** is shared by every entry point (`src/db.ts`, no Nest): the REST app wraps

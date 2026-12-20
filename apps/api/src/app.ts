@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { Controller, Get, Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import { DatabaseUnavailableFilter } from "./database-unavailable.filter.js";
 import { EventsController } from "./events/events.controller.js";
 import { EventsService } from "./events/events.service.js";
 import { PrismaService } from "./prisma.service.js";
@@ -30,5 +31,6 @@ export async function createApp(): Promise<NestExpressApplication> {
   app.disable("x-powered-by");
   // Public, read-only data: any site may read it from a browser.
   app.enableCors({ origin: "*", methods: ["GET", "HEAD"] });
+  app.useGlobalFilters(new DatabaseUnavailableFilter());
   return app;
 }

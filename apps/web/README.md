@@ -21,6 +21,7 @@ architecture, and calls the public API (`apps/api`) from the browser. See
 - Detail pages use query strings because a static export can't generate pages for events that don't exist yet.
 - `NEXT_PUBLIC_API_URL` sets the API at build time; it defaults to the live API.
 - When Aurora is paused the first call takes ~15 s; the UI says so instead of hiding it.
+  If the API answers `503` because the database needs longer, the page asks again, twice at most.
 
 ```bash
 pnpm --filter @greenroom/web dev     # dev server

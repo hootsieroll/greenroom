@@ -27,6 +27,21 @@ export type ApiState<T> =
  */
 const SLOW_AFTER_MS = 2500;
 
+/**
+ * The API answers 503 when the database is still waking after ~20 s (it can take over 30 s
+ * after a day of quiet). By then it is nearly up, so ask again before showing an error.
+ */
+const WAKING_RETRIES = 2;
+const WAKING_RETRY_AFTER_MS = 3000;
+
+async function fetchWhenAwake(url: string, signal: AbortSignal): Promise<Response> {
+  for (let retry = 0; ; retry++) {
+    const res = await fetch(url, { signal });
+    if (res.status !== 503 || retry === WAKING_RETRIES) return res;
+    await new Promise((resolve) => setTimeout(resolve, WAKING_RETRY_AFTER_MS));
+  }
+}
+
 /** Fetches `path` from the API in the browser. Pass null to skip. */
 export function useApi<T>(path: string | null): ApiState<T> {
   // State is keyed by path, so a new path reads as "loading" without resetting state in the effect.
@@ -46,7 +61,7 @@ export function useApi<T>(path: string | null): ApiState<T> {
       SLOW_AFTER_MS,
     );
 
-    fetch(`${API_URL}${path}`, { signal: controller.signal })
+    fetchWhenAwake(`${API_URL}${path}`, controller.signal)
       .then(async (res) => {
         if (res.status === 404) return settle({ status: "not_found" });
         if (!res.ok) throw new Error(`API answered ${res.status}`);

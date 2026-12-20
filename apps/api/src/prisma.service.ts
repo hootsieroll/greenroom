@@ -1,7 +1,6 @@
 import { PrismaClient } from "@greenroom/db/client";
 import { Injectable, type OnModuleDestroy } from "@nestjs/common";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { poolConfig } from "./db.js";
+import { prismaAdapter } from "./db.js";
 
 export { poolConfig } from "./db.js";
 
@@ -9,7 +8,7 @@ export { poolConfig } from "./db.js";
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleDestroy {
   constructor() {
-    super({ adapter: new PrismaPg(poolConfig()) });
+    super({ adapter: prismaAdapter() });
   }
 
   async onModuleDestroy(): Promise<void> {
