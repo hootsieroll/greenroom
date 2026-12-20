@@ -193,6 +193,82 @@ describe.skipIf(!DATABASE_URL)("ingest worker against PostgreSQL", () => {
     });
   });
 
+  it("lets the venue's own website update its show, and other sources only fill gaps", async () => {
+    await send(
+      envelope("run-1", [
+        candidate("run-1", "big-thief", {
+          description: "Cut off…",
+          price: { isFree: false, min: 25, currency: "USD" },
+          ageRestriction: "unknown",
+        }),
+      ]),
+    );
+    // A ticketing site disagrees: it only fills what is missing.
+    await send(
+      envelope("run-2", [
+        candidate("run-2", "elsewhere", {
+          source: {
+            type: "calendar",
+            url: "https://tickets.example.com/big-thief",
+            fetchedAt: "2027-03-02T06:00:00Z",
+            snapshotKey: "snapshots/2027-03-02/tickets.html",
+          },
+          description: "Wrong",
+          price: { isFree: false, min: 99, currency: "USD" },
+          ageRestriction: "21_plus",
+        }),
+      ]),
+    );
+    // The venue changes its own listing (www. or not, any page of its site).
+    await send(
+      envelope("run-3", [
+        candidate("run-3", "big-thief", {
+          source: {
+            type: "venue_site",
+            url: "https://thegreyeagle.com/event/big-thief/",
+            fetchedAt: "2027-03-03T06:00:00Z",
+            snapshotKey: "snapshots/2027-03-03/api.json",
+          },
+          startsAt: "2027-03-05T21:00:00-05:00",
+          description: "The whole description.",
+          price: { isFree: true, currency: "USD" },
+          ageRestriction: "all_ages",
+        }),
+      ]),
+    );
+
+    expect(await prisma.event.count()).toBe(1);
+    const event = await eventWith((await rawFor("run-3", "big-thief")).eventId ?? "");
+    expect(event.description).toBe("The whole description.");
+    expect(event.startsAt.toISOString()).toBe("2027-03-06T02:00:00.000Z");
+    expect(event.isFree).toBe(true);
+    expect(event.priceMin).toBeNull();
+    expect(event.ageRestriction).toBe("all_ages");
+    expect(event.sources).toHaveLength(3);
+  });
+
+  it("keeps what the venue said when another source disagrees later", async () => {
+    await send(envelope("run-1", [candidate("run-1", "big-thief", { description: "Ours." })]));
+    await send(
+      envelope("run-2", [
+        candidate("run-2", "elsewhere", {
+          source: {
+            type: "venue_site", // a venue_site type, but another venue's website
+            url: "https://othervenue.example/big-thief",
+            fetchedAt: "2027-03-02T06:00:00Z",
+            snapshotKey: "snapshots/2027-03-02/other.html",
+          },
+          description: "Theirs.",
+          price: { isFree: true, currency: "USD" },
+        }),
+      ]),
+    );
+    const event = await eventWith((await rawFor("run-2", "elsewhere")).eventId ?? "");
+    expect(event.description).toBe("Ours.");
+    expect(event.isFree).toBe(false);
+    expect(event.priceMin?.toNumber()).toBe(25);
+  });
+
   it("merges a near-duplicate by trigram similarity plus the same headliner", async () => {
     await send(envelope("run-1", [candidate("run-1", "big-thief")]));
     await send(

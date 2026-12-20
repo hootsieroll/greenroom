@@ -14,7 +14,8 @@
  * 5. Dedupe within the venue and local date: the exact key, then pg_trgm similarity plus
  *    the headliner (see dedupe.ts). Ambiguous pairs are flagged, never merged.
  * 6. Create or merge the `Event` with its performers and sources, set the candidate's
- *    outcome and bump the `IngestRun` counters, all in the same transaction.
+ *    outcome and bump the `IngestRun` counters, all in the same transaction. A listing on
+ *    the venue's own website updates the show; any other source only fills gaps.
  */
 import {
   type AgeRestriction,
@@ -363,9 +364,13 @@ async function createEvent(
 }
 
 /**
- * Merges a candidate into an existing event. Conservative: it fills gaps but never
- * overwrites what another source said, except that a non-`scheduled` status (cancelled,
- * postponed, sold out) is news and is applied. Every source is kept.
+ * Merges a candidate into an existing event. Every source is kept.
+ *
+ * A listing on the venue's own website is the venue's word on its own show: what it states
+ * replaces what we had (a new time, price or description). Anything else is conservative:
+ * it fills gaps but never overwrites what another source said, except that a non-`scheduled`
+ * status (cancelled, postponed, sold out) is news and is applied. The title stays, since
+ * it is part of the dedupe key.
  */
 async function mergeInto(
   tx: Tx,
@@ -375,7 +380,21 @@ async function mergeInto(
   now: Date,
 ): Promise<void> {
   const e = await tx.event.findUniqueOrThrow({ where: { id: eventId } });
-  const data: Prisma.EventUpdateInput = {
+  const data: Prisma.EventUpdateInput = (await isVenuesOwnListing(tx, e.venueId, c))
+    ? venueUpdate(e, c)
+    : fillGaps(e, c);
+  const genres = normalizeGenres([...e.genres, ...(c.genres ?? [])]);
+  if (genres.length !== e.genres.length) data.genres = genres;
+  if (Object.keys(data).length > 0) await tx.event.update({ where: { id: eventId }, data });
+  await addPerformers(tx, eventId, c);
+  await recordSource(tx, eventId, c, sourceId, now);
+}
+
+type EventRow = Prisma.EventGetPayload<object>;
+
+/** Only what the event lacks. */
+function fillGaps(e: EventRow, c: EventCandidate): Prisma.EventUpdateInput {
+  return {
     ...(e.doorsAt === null && c.doorsAt ? { doorsAt: new Date(c.doorsAt) } : {}),
     ...(e.endsAt === null && c.endsAt ? { endsAt: new Date(c.endsAt) } : {}),
     ...(e.priceMin === null && c.price.min !== undefined ? { priceMin: c.price.min } : {}),
@@ -388,11 +407,65 @@ async function mergeInto(
     ...(e.ticketUrl === null && c.ticketUrl ? { ticketUrl: c.ticketUrl } : {}),
     ...(e.description === null && c.description ? { description: c.description } : {}),
   };
-  const genres = normalizeGenres([...e.genres, ...(c.genres ?? [])]);
-  if (genres.length !== e.genres.length) data.genres = genres;
-  if (Object.keys(data).length > 0) await tx.event.update({ where: { id: eventId }, data });
-  await addPerformers(tx, eventId, c);
-  await recordSource(tx, eventId, c, sourceId, now);
+}
+
+/**
+ * What the venue now says, field by field. A field the listing leaves out ("unknown is a
+ * valid answer") keeps its value; only fields that differ are written.
+ */
+export function venueUpdate(e: EventRow, c: EventCandidate): Prisma.EventUpdateInput {
+  const free = c.price.isFree;
+  const stated = {
+    startsAt: new Date(c.startsAt),
+    doorsAt: c.doorsAt ? new Date(c.doorsAt) : undefined,
+    endsAt: c.endsAt ? new Date(c.endsAt) : undefined,
+    isFree: free,
+    // A free show has no price, whatever an earlier listing said.
+    priceMin: free ? null : c.price.min,
+    priceMax: free ? null : c.price.max,
+    priceNotes: c.price.notes,
+    ageRestriction: c.ageRestriction === "unknown" ? undefined : AGE_RESTRICTION[c.ageRestriction],
+    status: c.status,
+    ticketUrl: c.ticketUrl,
+    description: c.description,
+  };
+  const data: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(stated)) {
+    if (value === undefined) continue;
+    if (!sameValue(e[field as keyof EventRow], value)) data[field] = value;
+  }
+  return data as Prisma.EventUpdateInput;
+}
+
+function sameValue(current: unknown, next: unknown): boolean {
+  if (current instanceof Date && next instanceof Date) return current.getTime() === next.getTime();
+  if (current instanceof Prisma.Decimal) return next !== null && current.equals(next as number);
+  return current === next;
+}
+
+/**
+ * Whether the listing is on the venue's own website: a `venue_site` listing on the same
+ * host as the venue's website or one of its configured sources (www. ignored).
+ */
+async function isVenuesOwnListing(tx: Tx, venueId: string, c: EventCandidate): Promise<boolean> {
+  if (c.source.type !== "venue_site") return false;
+  const host = hostOf(c.source.url);
+  if (!host) return false;
+  const venue = await tx.venue.findUniqueOrThrow({
+    where: { id: venueId },
+    select: { websiteUrl: true, sources: { select: { url: true } } },
+  });
+  return [venue.websiteUrl, ...venue.sources.map((s) => s.url)].some(
+    (url) => url !== null && hostOf(url) === host,
+  );
+}
+
+function hostOf(url: string): string | undefined {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return undefined;
+  }
 }
 
 /** Lower case, unique, at most 10 (the contract's limit). */

@@ -282,6 +282,17 @@ def age_from_text(text: str | None) -> AgeRestriction:
 _FREE_ENTRY = re.compile(r"(?:^|[.!?]\s+)free (?:and|&) open to (?:all|the public)\b", re.I)
 
 
+# Listings some venues publish among their shows. Schema.org can't tell them apart (Asheville
+# Yards marks its skating sessions "Event", like its concerts), so titles decide. Kept narrow:
+# a band could be called almost anything.
+_NOT_A_SHOW = re.compile(r"\b(?:ice[- ]?)?skating\b|\b(?:yoga|bingo|run club|trivia night)\b", re.I)
+
+
+def is_not_a_show(title: str) -> bool:
+    """A skating session, a yoga class: listed by a venue, but not a show."""
+    return _NOT_A_SHOW.search(title) is not None
+
+
 def says_free_entry(text: str | None) -> bool:
     return _FREE_ENTRY.search(text or "") is not None
 

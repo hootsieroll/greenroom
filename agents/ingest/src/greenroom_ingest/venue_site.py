@@ -52,6 +52,7 @@ from greenroom_ingest.structured import (
     events_from_ical,
     events_from_page_jsonld,
     ical_links,
+    is_not_a_show,
     looks_script_rendered,
     page_text_with_links,
     site_name,
@@ -225,6 +226,12 @@ class VenueSiteSpecialist:
             if from_model is None:
                 return result
             events = from_model  # status already says why
+
+        # ---- keep shows only -----------------------------------------------------------
+        shows = [event for event in events if not is_not_a_show(event.title)]
+        if len(shows) < len(events):
+            result.notes.append(f"skipped {len(events) - len(shows)} listings that aren't shows")
+        events = shows
 
         # ---- validate ----------------------------------------------------------------
         ctx = CandidateContext(

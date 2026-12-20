@@ -401,3 +401,10 @@ async def test_only_the_pages_own_listing_in_the_venues_own_api_is_used(href: st
     result, _ = await run_one(fetcher)
     assert result.method == "jsonld"
     assert fetcher.requested == [URL]
+
+
+async def test_listings_that_arent_shows_are_left_out() -> None:
+    skating = SHOW | {"name": "AVL Skating Rink - 12/20", "url": "https://venue.example.com/rink"}
+    result, _ = await run_one(DictFetcher({URL: jsonld_page(SHOW, skating)}))
+    assert [c.title for c in result.candidates] == ["Juniper Kite"]
+    assert "skipped 1 listings that aren't shows" in result.notes

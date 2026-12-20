@@ -14,6 +14,7 @@ from greenroom_ingest.structured import (
     events_from_jsonld,
     events_from_page_jsonld,
     ical_links,
+    is_not_a_show,
     page_text_with_links,
     site_name,
     soup_of,
@@ -210,3 +211,19 @@ def test_free_entry_needs_a_plain_statement_and_no_price(
     event = events_from_jsonld(show, "https://example.com", TZ)
     assert event is not None
     assert event.is_free is free
+
+
+@pytest.mark.parametrize(
+    ("title", "not_a_show"),
+    [
+        ("AVL Skating Rink - 1/18", True),
+        ("Ice-Skating Night", True),
+        ("Sunday Yoga on the Lawn", True),
+        ("Trivia Night", True),
+        ("The Dead South", False),
+        ("Skates and the Rinkers", False),
+        ("Peggy Ratusz and Daddy Longlegs", False),
+    ],
+)
+def test_is_not_a_show(title: str, not_a_show: bool) -> None:
+    assert is_not_a_show(title) is not_a_show
