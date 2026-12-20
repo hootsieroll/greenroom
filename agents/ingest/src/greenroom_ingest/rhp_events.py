@@ -9,16 +9,29 @@ each show's card says nearly everything on one page:
     [Buy Tickets] [More Info]
 
 The card's "More Info" page is the show's link on Greenroom. Descriptions are only on those
-pages, so they're left out here.
+pages: ``read_show_page`` reads one, and the specialist opens a show's page only when its card
+is new or has changed (see ``card_hash``), so a daily run asks the venue for a few pages, not
+seventy.
 """
 
+import json
 import re
+from dataclasses import asdict, dataclass
 from datetime import date, datetime, time
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup, Tag
 
-from greenroom_ingest.structured import ParsedEvent, age_from_text, clean_text
+from greenroom_ingest.snapshots import sha256_hex
+from greenroom_ingest.structured import (
+    AgeRestriction,
+    ParsedEvent,
+    age_from_text,
+    clean_text,
+    find_event_objects,
+    jsonld_blocks,
+)
 
 _MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 _DAY = re.compile(r"\b([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})\b")  # "Dec 20" in "Sun, Dec 20"
@@ -63,6 +76,91 @@ def events_from_rhp_cards(
         if event is not None:
             events.append(event)
     return events, elsewhere
+
+
+@dataclass(frozen=True)
+class ShowDetails:
+    """What a show's own page adds to its card. None: the page doesn't say."""
+
+    description: str | None = None
+    venue_address: str | None = None
+    age: AgeRestriction = "unknown"
+
+    def to_json(self) -> dict[str, Any]:
+        return asdict(self)  # a dataclass as a plain dict of its fields
+
+    @classmethod  # called on the class, like a static factory in TS: ShowDetails.from_json(...)
+    def from_json(cls, data: dict[str, Any]) -> "ShowDetails":
+        description, address, age = (
+            data.get("description"),
+            data.get("venue_address"),
+            data.get("age"),
+        )
+        return cls(
+            description=description if isinstance(description, str) else None,
+            venue_address=address if isinstance(address, str) else None,
+            age=age if age in ("all_ages", "18_plus", "21_plus") else "unknown",
+        )
+
+
+def card_hash(event: ParsedEvent) -> str:
+    """A fingerprint of everything a card said about a show.
+
+    When it is the same as last time, the show's page is not opened again: what we read there
+    then still stands. ``default=str`` turns the datetimes into text for json.dumps.
+    """
+    return sha256_hex(json.dumps(asdict(event), sort_keys=True, default=str).encode())
+
+
+def read_show_page(soup: BeautifulSoup) -> ShowDetails:
+    """The description, street address and age rule on a show's own "More Info" page.
+
+    The plugin's JSON-LD there has only the name, start, image, address and a placeholder price
+    of 0, so the description comes from the page itself.
+    """
+    address = None
+    for block in jsonld_blocks(soup):
+        for obj in find_event_objects(block):
+            location = obj.get("location")
+            if isinstance(location, dict) and address is None:
+                # cast() only tells the type checker what the value is; it does nothing at runtime.
+                address = clean_text(cast("dict[str, Any]", location).get("address"), 300)
+    description = _description(soup.select_one(".singleEventDescription"))
+    notes = _text(soup, ".eventAgeRestriction, .rhp-event-notes-box")
+    age = age_from_text(notes)
+    if age == "unknown":
+        age = age_from_text(description)
+    return ShowDetails(description, address, age)
+
+
+def with_details(event: ParsedEvent, details: ShowDetails) -> None:
+    """Fill what the card left empty from the show's page. The card wins where both say."""
+    event.description = event.description or details.description
+    event.venue_address = event.venue_address or details.venue_address
+    if event.age == "unknown":
+        event.age = details.age
+
+
+_BLOCKS = ["p", "div", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote"]
+
+
+def _description(node: Tag | None) -> str | None:
+    """The text of a description, one line per paragraph or list item.
+
+    The web app shows its line breaks, so they are kept; the rest of the whitespace is squashed.
+    """
+    if node is None:
+        return None
+    for tag in node(["script", "style", "iframe", "noscript"]):  # node([...]) = find_all
+        tag.decompose()
+    for br in node.find_all("br"):
+        br.replace_with("\n")
+    for block in node.find_all(_BLOCKS):
+        block.insert_before("\n")
+        block.insert_after("\n")
+    lines = (clean_text(line, 5000) for line in node.get_text().split("\n"))
+    text = "\n".join(line for line in lines if line)
+    return text[:5000] or None
 
 
 def same_place(listed: str, ours: str) -> bool:

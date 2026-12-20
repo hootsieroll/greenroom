@@ -1,9 +1,24 @@
 """The rhp-events calendar cards, on a trimmed copy of the plugin's markup."""
 
+import json
+from dataclasses import replace
 from datetime import date
+from typing import Any
 from zoneinfo import ZoneInfo
 
-from greenroom_ingest.rhp_events import events_from_rhp_cards, is_rhp_listing, same_place
+import pytest
+from test_pipeline import SETTINGS, URL, DictFetcher, run_one
+
+from greenroom_ingest.rhp_events import (
+    ShowDetails,
+    card_hash,
+    events_from_rhp_cards,
+    is_rhp_listing,
+    read_show_page,
+    same_place,
+    with_details,
+)
+from greenroom_ingest.snapshots import MemorySnapshotStore
 from greenroom_ingest.structured import soup_of
 
 TZ = ZoneInfo("America/New_York")
@@ -132,3 +147,167 @@ def test_same_place() -> None:
     assert same_place("Grey Eagle Music Hall - Special Event", "The Grey Eagle")
     assert same_place("The Orange Peel", "The Orange Peel")
     assert not same_place("Hellbender", "The Orange Peel")
+
+
+# ------------------------------------------------------------------ the shows' own pages
+
+
+def show_page(description: str, *, notes: str = "", address: str = "185 Clingman Ave") -> str:
+    """A trimmed "More Info" page: the plugin's thin JSON-LD and its description block."""
+    ld = {
+        "@context": "http://schema.org",
+        "@type": "Event",
+        "name": "Show",
+        "startDate": "2026-12-21T18:00:00-0500",
+        "location": {"@type": "Place", "name": "Grey Eagle", "address": address},
+        "offers": {"@type": "Offer", "price": 0},
+    }
+    return f"""<html><head><script type="application/ld+json">{json.dumps(ld)}</script></head>
+<body><div class="singleEventDetails">
+  <div class="col-12 rhp-event-header"><span id="eventTitle">Show</span></div>
+  <div class="rhp-event-notes-box">{notes}</div>
+  <div class="col-sm-12 px-0 singleEventDescription emptyDesc">{description}</div>
+</div></body></html>"""
+
+
+TROLLEY_TEXT = """
+<div class="x1">Trolley La La La, then <span class="il">live</span> music back at the Eagle!</div>
+<div><ul><li>- ALL AGES // DOORS 5:00PM</li><li>- FIRST TROLLEY AT 6PM /$20</li></ul></div>
+<div>-SEATED SHOW<br/>Bring cash &amp; tip.</div><div> </div>
+"""
+
+
+def test_a_show_page_gives_its_description_line_by_line() -> None:
+    details = read_show_page(soup_of(show_page(TROLLEY_TEXT)))
+    assert details.description == (
+        "Trolley La La La, then live music back at the Eagle!\n"
+        "- ALL AGES // DOORS 5:00PM\n"
+        "- FIRST TROLLEY AT 6PM /$20\n"
+        "-SEATED SHOW\n"
+        "Bring cash & tip."
+    )
+    assert details.venue_address == "185 Clingman Ave"
+    assert details.age == "all_ages"  # from the description, as the notes say nothing
+
+
+def test_an_empty_description_is_none() -> None:
+    details = read_show_page(soup_of(show_page("\n  ", notes="Ages 21+")))
+    assert (details.description, details.age) == (None, "21_plus")
+
+
+def test_a_card_keeps_what_it_says_and_takes_the_rest_from_its_page() -> None:
+    trolley = events_from_rhp_cards(soup_of(PAGE), TZ, "The Grey Eagle", TODAY)[0][0]
+    before = card_hash(trolley)
+    with_details(trolley, ShowDetails("About the trolley.", "185 Clingman Ave", "21_plus"))
+    assert (trolley.description, trolley.venue_address) == (
+        "About the trolley.",
+        "185 Clingman Ave",
+    )
+    assert trolley.age == "all_ages"  # the card said so
+    # The same card gives the same hash on every run.
+    again = events_from_rhp_cards(soup_of(PAGE), TZ, "The Grey Eagle", TODAY)[0][0]
+    assert card_hash(again) == before
+    assert ShowDetails.from_json(ShowDetails("a", None, "18_plus").to_json()).age == "18_plus"
+
+
+# -------------------------------------------- the pipeline: open only new or changed pages
+
+SITE = '<meta property="og:site_name" content="The Grey Eagle">'
+TROLLEY = card("trolley", "Mon, Dec 21", "Trolley La La La", cost="$15.30")
+MGU = card("mgu", "Wed, Dec 30", "Mountain Grass Unit", age="Ages 18+")
+BRUNCH = card("brunch", "Sun, Jan 3", "Burlesque Brunch", times="Doors: 11:30 am")
+
+
+def listing(*cards: str) -> str:
+    return page(SITE, month("December 2026"), *cards)
+
+
+def show_url(slug: str) -> str:
+    return f"https://venue.example.com/event/{slug}/grey-eagle/asheville-north-carolina/"
+
+
+SHOW_PAGES = {
+    show_url(slug): show_page(f"<p>All about {slug}.</p>") for slug in ("trolley", "mgu", "brunch")
+}
+
+
+def opened(fetcher: DictFetcher) -> list[str]:
+    return [url.split("/")[4] for url in fetcher.requested if url != URL]
+
+
+def descriptions(result: Any) -> dict[str, str | None]:
+    return {c.title: c.description for c in result.candidates}
+
+
+@pytest.mark.anyio
+async def test_the_first_pass_opens_every_show_page() -> None:
+    store = MemorySnapshotStore()
+    fetcher = DictFetcher({URL: listing(TROLLEY, MGU)} | SHOW_PAGES)
+    result, _ = await run_one(fetcher, store=store)
+    assert (result.status, result.method) == ("submitted", "rhp_cards")
+    assert opened(fetcher) == ["trolley", "mgu"]  # soonest first
+    assert descriptions(result) == {
+        "Trolley La La La": "All about trolley.",
+        "Mountain Grass Unit": "All about mgu.",
+    }
+    assert result.candidates[0].venue.address == "185 Clingman Ave"
+    # The show's link is its own page; the evidence kept is the calendar its card was read from.
+    assert str(result.candidates[0].source.url) == show_url("trolley")
+    assert result.candidates[0].source.snapshot_key == result.snapshot_key
+
+
+@pytest.mark.anyio
+async def test_unchanged_cards_reuse_what_their_pages_said() -> None:
+    store = MemorySnapshotStore()
+    await run_one(DictFetcher({URL: listing(TROLLEY, MGU)} | SHOW_PAGES), store=store)
+
+    # A new show and a changed card (now sold out): only those two pages are opened.
+    sold_out = MGU.replace("rhp-event-cta on-sale", "rhp-event-cta sold-out")
+    fetcher = DictFetcher({URL: listing(TROLLEY, sold_out, BRUNCH)} | SHOW_PAGES)
+    result, _ = await run_one(fetcher, store=store)
+    assert opened(fetcher) == ["mgu", "brunch"]
+    assert descriptions(result)["Trolley La La La"] == "All about trolley."
+
+    # Forced, with nothing changed: no show page at all.
+    fetcher = DictFetcher({URL: listing(TROLLEY, sold_out, BRUNCH)} | SHOW_PAGES)
+    result, _ = await run_one(fetcher, store=store, settings=replace(SETTINGS, force=True))
+    assert opened(fetcher) == []
+    assert len([d for d in descriptions(result).values() if d]) == 3
+
+
+@pytest.mark.anyio
+async def test_cards_are_submitted_when_a_show_page_fails_and_it_is_tried_again() -> None:
+    store = MemorySnapshotStore()
+    pages = {URL: listing(TROLLEY, MGU), show_url("trolley"): SHOW_PAGES[show_url("trolley")]}
+    result, _ = await run_one(DictFetcher(pages), store=store)  # mgu's page is a 404
+    assert (result.status, result.submitted) == ("submitted", 2)
+    assert descriptions(result) == {
+        "Trolley La La La": "All about trolley.",
+        "Mountain Grass Unit": None,
+    }
+    assert result.content_hash.endswith("-partial")
+
+    # Same calendar next time: not skipped as unchanged, and only the failed page is opened.
+    fetcher = DictFetcher({URL: listing(TROLLEY, MGU)} | SHOW_PAGES)
+    again, _ = await run_one(fetcher, store=store)
+    assert (again.status, opened(fetcher)) == ("submitted", ["mgu"])
+    assert not again.content_hash.endswith("-partial")
+
+    third, _ = await run_one(DictFetcher({URL: listing(TROLLEY, MGU)}), store=store)
+    assert third.status == "unchanged"
+
+
+@pytest.mark.anyio
+async def test_pages_over_the_cap_wait_for_the_next_pass() -> None:
+    store = MemorySnapshotStore()
+    capped = replace(SETTINGS, max_show_pages=2)
+    cards = listing(TROLLEY, MGU, BRUNCH)
+    fetcher = DictFetcher({URL: cards} | SHOW_PAGES)
+    result, _ = await run_one(fetcher, store=store, settings=capped)
+    assert opened(fetcher) == ["trolley", "mgu"]
+    assert "1 show pages left for the next pass" in result.notes
+
+    fetcher = DictFetcher({URL: cards} | SHOW_PAGES)
+    result, _ = await run_one(fetcher, store=store, settings=capped)
+    assert opened(fetcher) == ["brunch"]
+    assert all(descriptions(result).values())
