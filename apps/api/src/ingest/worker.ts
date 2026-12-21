@@ -65,12 +65,10 @@ export async function processMessage(
   message: EventCandidatesSubmitted,
   now: () => Date = () => new Date(),
 ): Promise<CandidateResult[]> {
-  // The worker creates the run from the first message it sees (ADR-010).
-  await prisma.ingestRun.upsert({
-    where: { id: message.ingestRunId },
-    create: { id: message.ingestRunId },
-    update: {},
-  });
+  // The worker creates the run from the first message it sees (ADR-010). Messages of one run
+  // arrive together: ON CONFLICT DO NOTHING lets both go on, where upsert() reads and then
+  // inserts, so the slower one would fail.
+  await prisma.ingestRun.createMany({ data: [{ id: message.ingestRunId }], skipDuplicates: true });
   const results: CandidateResult[] = [];
   for (const candidate of message.candidates) {
     results.push(
@@ -498,10 +496,13 @@ async function addPerformers(tx: Tx, eventId: string, c: EventCandidate): Promis
     const normalizedName = normalizeName(p.name).slice(0, MAX_NORMALIZED_NAME).trim();
     if (!normalizedName || onBill.has(normalizedName)) continue;
     onBill.add(normalizedName);
-    const performer = await tx.performer.upsert({
+    // Not upsert(), for the same reason as the run: another message may add the same act.
+    await tx.performer.createMany({
+      data: [{ name: p.name, normalizedName }],
+      skipDuplicates: true,
+    });
+    const performer = await tx.performer.findUniqueOrThrow({
       where: { normalizedName },
-      create: { name: p.name, normalizedName },
-      update: {},
       select: { id: true },
     });
     await tx.eventPerformer.create({

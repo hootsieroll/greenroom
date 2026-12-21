@@ -381,6 +381,43 @@ describe.skipIf(!DATABASE_URL)("ingest worker against PostgreSQL", () => {
     });
   });
 
+  it("handles messages of one new run arriving at the same moment", async () => {
+    // Each Lambda instance has its own connection; several rounds, as it is a race.
+    const clients = Array.from({ length: 4 }, () => createPrismaClient({ DATABASE_URL }));
+    const venues = ["The Grey Eagle", "The Orange Peel", "Jack of the Wood", "Highland Brewing"];
+    try {
+      await Promise.all(clients.map((c) => c.$queryRaw`SELECT 1`)); // connect first
+      for (let round = 0; round < 15; round++) {
+        const run = `run-parallel-${round}`;
+        // One new performer, billed at four venues.
+        const performers = [{ name: `New Act ${round}`, role: "headliner" as const }];
+        const results = await Promise.all(
+          clients.map((client, i) => {
+            const show = candidate(run, `show-${round}-${i}`, {
+              title: `Show ${round}`,
+              startsAt: `2027-04-${10 + round}T20:00:00-04:00`, // a night of its own
+              performers,
+              venue: { name: venues[i] ?? "" },
+            });
+            return handleSqsBatch(client, batch(record(envelope(run, [show]))));
+          }),
+        );
+        for (const r of results) expect(r.batchItemFailures).toEqual([]);
+        expect(await prisma.ingestRun.findUniqueOrThrow({ where: { id: run } })).toMatchObject({
+          candidatesReceived: 4,
+          candidatesCreated: 4,
+        });
+        expect(
+          await prisma.eventPerformer.count({
+            where: { performer: { name: `New Act ${round}` } },
+          }),
+        ).toBe(4);
+      }
+    } finally {
+      await Promise.all(clients.map((c) => c.$disconnect()));
+    }
+  });
+
   it("records an unchanged listing seen again in a later run", async () => {
     await send(envelope("run-1", [candidate("run-1", "big-thief")]));
     const first = await rawFor("run-1", "big-thief");
