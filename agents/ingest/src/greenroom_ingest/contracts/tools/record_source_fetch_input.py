@@ -6,7 +6,30 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from greenroom_ingest.base import ContractModel
-from pydantic import AwareDatetime, ConfigDict, Field
+from pydantic import AwareDatetime, ConfigDict, Field, RootModel
+
+
+class CandidateKey(RootModel[str]):
+    root: Annotated[str, Field(max_length=256, min_length=1)]
+
+
+class SourceListing(ContractModel):
+    """
+    With "ok" only: the complete listing this fetch read. Ignored with any other status.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    candidate_keys: Annotated[list[CandidateKey], Field(alias="candidateKeys", max_length=2000)]
+    """
+    candidateKey of every show the listing named, upcoming or not, whether or not its candidate was valid or submitted.
+    """
+    listed_through: Annotated[AwareDatetime | None, Field(alias="listedThrough")] = None
+    """
+    Start time of the latest show the listing named. Shows after it are out of the listing's range and are never removed.
+    """
 
 
 class RecordSourceFetchInput(ContractModel):
@@ -49,4 +72,8 @@ class RecordSourceFetchInput(ContractModel):
     error: Annotated[str | None, Field(max_length=1000)] = None
     """
     Short reason the fetch failed, for "failed".
+    """
+    listing: Annotated[SourceListing | None, Field(title="SourceListing")] = None
+    """
+    With "ok" only: the complete listing this fetch read. Ignored with any other status.
     """

@@ -62,6 +62,16 @@ enum IngestRunStatus {
   failed
 }
 
+/// What record_source_fetch did with a complete listing (ListingCheck.outcome).
+enum ListingCheckOutcome {
+  /// Shows the listing no longer names were hidden (possibly none).
+  applied
+  /// Too many would have been hidden at once, so none were: the page may be broken.
+  held
+  /// Not checked: an older fetch, a source with no venue, or another source on the same site.
+  skipped
+}
+
 /// What the ingest worker did with a candidate.
 enum CandidateOutcome {
   /// Received, not processed yet.
@@ -121,36 +131,42 @@ model Performer {
 
 /// A deduplicated event: one row per show, however many sources list it.
 model Event {
-  id              String         @id @default(uuid(7)) @db.Uuid
-  venueId         String         @db.Uuid
-  title           String         @db.VarChar(300)
+  id               String         @id @default(uuid(7)) @db.Uuid
+  venueId          String         @db.Uuid
+  title            String         @db.VarChar(300)
   /// normalizeTitle(title). Dedupe key, with venueId and startsOn.
-  normalizedTitle String         @db.VarChar(300)
-  startsAt        DateTime       @db.Timestamptz(3)
+  normalizedTitle  String         @db.VarChar(300)
+  startsAt         DateTime       @db.Timestamptz(3)
   /// Calendar date of startsAt in `timezone`. Dedupe key: sources disagree on
   /// doors vs show time far more often than on the date.
-  startsOn        DateTime       @db.Date
-  doorsAt         DateTime?      @db.Timestamptz(3)
-  endsAt          DateTime?      @db.Timestamptz(3)
-  timezone        String         @db.VarChar(64)
-  isFree          Boolean
-  priceMin        Decimal?       @db.Decimal(8, 2)
-  priceMax        Decimal?       @db.Decimal(8, 2)
+  startsOn         DateTime       @db.Date
+  doorsAt          DateTime?      @db.Timestamptz(3)
+  endsAt           DateTime?      @db.Timestamptz(3)
+  timezone         String         @db.VarChar(64)
+  isFree           Boolean
+  priceMin         Decimal?       @db.Decimal(8, 2)
+  priceMax         Decimal?       @db.Decimal(8, 2)
   /// Always USD in contract v1.
-  priceCurrency   String         @default("USD") @db.Char(3)
-  priceNotes      String?        @db.VarChar(500)
-  ageRestriction  AgeRestriction
-  status          EventStatus
-  ticketUrl       String?        @db.VarChar(2048)
-  description     String?        @db.VarChar(5000)
-  genres          String[]       @default([]) @db.VarChar(50)
-  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+  priceCurrency    String         @default("USD") @db.Char(3)
+  priceNotes       String?        @db.VarChar(500)
+  ageRestriction   AgeRestriction
+  status           EventStatus
+  ticketUrl        String?        @db.VarChar(2048)
+  description      String?        @db.VarChar(5000)
+  genres           String[]       @default([]) @db.VarChar(50)
+  /// Set when the venue's own calendar stopped listing this show (a complete read that no
+  /// longer names it). The public API hides it; cleared if the venue lists it again.
+  removedAt        DateTime?      @db.Timestamptz(3)
+  /// The ListingCheck that hid it, while it is hidden.
+  removedByCheckId String?        @db.Uuid
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
 
-  venue      Venue            @relation(fields: [venueId], references: [id], onDelete: Restrict)
-  performers EventPerformer[]
-  sources    EventSource[]
-  candidates RawCandidate[]
+  venue          Venue            @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  removedByCheck ListingCheck?    @relation(fields: [removedByCheckId], references: [id], onDelete: SetNull)
+  performers     EventPerformer[]
+  sources        EventSource[]
+  candidates     RawCandidate[]
 
   /// Exact dedupe: same venue, same local date, same normalized title.
   @@unique([venueId, startsOn, normalizedTitle], map: "Event_dedupe_key")
@@ -211,11 +227,38 @@ model Source {
   createdAt          DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime   @updatedAt @db.Timestamptz(3)
 
-  venue        Venue?         @relation(fields: [venueId], references: [id], onDelete: SetNull)
-  eventSources EventSource[]
-  candidates   RawCandidate[]
+  venue         Venue?         @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  eventSources  EventSource[]
+  candidates    RawCandidate[]
+  listingChecks ListingCheck[]
 
   @@index([venueId])
+}
+
+/// One complete listing of a source checked against the shows it alone lists (the audit
+/// trail of removals): what was compared, what was hidden or shown again, and why not, if not.
+model ListingCheck {
+  id               String              @id @default(uuid(7)) @db.Uuid
+  sourceId         String              @db.Uuid
+  ingestRunId      String              @db.VarChar(128)
+  fetchedAt        DateTime            @db.Timestamptz(3)
+  /// Candidate keys the listing named.
+  listedCount      Int
+  /// Start of the latest show the listing named; later shows were not compared.
+  listedThrough    DateTime?           @db.Timestamptz(3)
+  /// Upcoming, visible shows only this source lists, within the listing's range.
+  comparedCount    Int
+  outcome          ListingCheckOutcome
+  /// Shows hidden by this check (or that would have been, when held).
+  missingEventIds  String[]            @default([]) @db.Uuid
+  restoredEventIds String[]            @default([]) @db.Uuid
+  note             String?             @db.VarChar(1000)
+  checkedAt        DateTime            @default(now()) @db.Timestamptz(3)
+
+  source        Source  @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  removedEvents Event[]
+
+  @@index([sourceId, checkedAt])
 }
 
 /// One run of the ingest agents. The agents choose the id (ingestRunId); the

@@ -26,8 +26,16 @@ export interface EventList {
 
 type EventReader = Pick<PrismaClient, "event">;
 
+/**
+ * Shows anyone may see: not hidden because the venue's own calendar stopped listing them
+ * (`Event.removedAt`, see src/ingest/listing-check.ts). Hidden shows stay in the database
+ * and come back if the venue lists them again.
+ */
+export const VISIBLE = { removedAt: null } satisfies Prisma.EventWhereInput;
+
 export async function searchEvents(prisma: EventReader, search: EventSearch): Promise<EventList> {
   const where: Prisma.EventWhereInput = {
+    ...VISIBLE,
     startsAt: { gte: search.from, ...(search.to ? { lt: search.to } : {}) },
     ...(search.venue ? { venue: search.venue } : {}),
     ...(search.q

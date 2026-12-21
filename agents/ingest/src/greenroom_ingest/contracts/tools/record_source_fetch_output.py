@@ -3,8 +3,36 @@
 
 from __future__ import annotations
 
+from typing import Annotated, Literal
+
 from greenroom_ingest.base import ContractModel
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
+
+
+class Listing(ContractModel):
+    """
+    What came of the listing, when one was sent.
+    """
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    outcome: Literal["applied", "held", "skipped"]
+    """
+    What Greenroom did with a listing: "applied" (shows no longer listed were hidden, possibly none), "held" (too many would have been hidden, so none were: the page may be broken) or "skipped" (not checked, see note).
+    """
+    removed: Annotated[int, Field(ge=0, le=9007199254740991)]
+    """
+    Upcoming shows hidden because the listing dropped them.
+    """
+    restored: Annotated[int, Field(ge=0, le=9007199254740991)]
+    """
+    Hidden shows shown again because the listing names them again.
+    """
+    note: Annotated[str | None, Field(max_length=1000)] = None
+    """
+    Why the check was held or skipped.
+    """
 
 
 class RecordSourceFetchOutput(ContractModel):
@@ -18,4 +46,8 @@ class RecordSourceFetchOutput(ContractModel):
     recorded: bool
     """
     False when a later fetch of this source was already recorded, so this one changed nothing.
+    """
+    listing: Listing | None = None
+    """
+    What came of the listing, when one was sent.
     """

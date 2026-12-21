@@ -48,13 +48,21 @@ extracting from the page where one exists.
 ## Changing the schema
 
 1. Edit `prisma/schema.prisma`.
-2. Write the migration. With a single migration (now), regenerate it:
-   `pnpm --filter @greenroom/db migration:sql > prisma/migrations/<dir>/migration.sql`.
-   Once the first migration has been applied anywhere, never edit it: add a new
-   `prisma/migrations/<yyyymmddhhmmss>_<name>/migration.sql` instead, generated with
-   `prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --script`
-   against a local Docker PostgreSQL as the shadow database, and update
-   `test/migrations.test.ts` to that check (it says how).
+2. Add a migration. Never edit one that has been applied (`test/migrations.test.ts` pins
+   their hashes in `APPLIED`): add `prisma/migrations/<yyyymmddhhmmss>_<name>/migration.sql`,
+   generated against a throwaway local PostgreSQL as the shadow database:
+
+   ```sh
+   docker run -d --rm --name shadow -e POSTGRES_PASSWORD=local -p 127.0.0.1:55439:5432 postgres:17
+   SHADOW_DATABASE_URL=postgresql://postgres:local@127.0.0.1:55439/postgres \
+     pnpm exec prisma migrate diff --from-migrations prisma/migrations \
+     --to-schema prisma/schema.prisma --script > prisma/migrations/<dir>/migration.sql
+   docker rm -f shadow
+   ```
+
+   `pnpm --filter @greenroom/api test:db` replays every migration and fails if the result
+   differs from `schema.prisma`. Once a migration is applied to the AWS database, add its
+   hash to `APPLIED`.
 3. `pnpm --filter @greenroom/db test`. The contract-alignment test fails if a contract field
    has no column or mapping, or a column cannot hold every value the contract allows.
 

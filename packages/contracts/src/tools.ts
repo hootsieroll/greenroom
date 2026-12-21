@@ -122,6 +122,28 @@ export const SourceFetchStatus = z.enum(["ok", "unchanged", "failed"]).meta({
 });
 export type SourceFetchStatus = z.infer<typeof SourceFetchStatus>;
 
+/** Most candidate keys one complete listing may report. */
+export const MAX_LISTED_CANDIDATE_KEYS = 2000;
+
+export const SourceListing = z
+  .strictObject({
+    candidateKeys: z
+      .array(NonEmptyString.max(256))
+      .max(MAX_LISTED_CANDIDATE_KEYS)
+      .describe(
+        "candidateKey of every show the listing named, upcoming or not, whether or not its candidate was valid or submitted.",
+      ),
+    listedThrough: offsetDateTime(
+      "Start time of the latest show the listing named. Shows after it are out of the listing's range and are never removed.",
+    ).optional(),
+  })
+  .meta({
+    title: "SourceListing",
+    description:
+      "Every show a complete, successful read of the source named. Send it only when nothing was left out: not when the read was capped, partial or done by a model. Greenroom then hides upcoming shows only this source listed that it no longer names, unless that would hide too many at once.",
+  });
+export type SourceListing = z.infer<typeof SourceListing>;
+
 export const RecordSourceFetchInput = z
   .strictObject({
     sourceId: NonEmptyString.max(64).describe("SourceRecord.sourceId of the source fetched."),
@@ -137,6 +159,9 @@ export const RecordSourceFetchInput = z
       .describe("S3 key of the raw snapshot saved for this fetch, if one was saved.")
       .optional(),
     error: z.string().max(1000).describe('Short reason the fetch failed, for "failed".').optional(),
+    listing: SourceListing.optional().describe(
+      'With "ok" only: the complete listing this fetch read. Ignored with any other status.',
+    ),
   })
   .meta({
     title: "RecordSourceFetchInput",
@@ -145,6 +170,13 @@ export const RecordSourceFetchInput = z
   });
 export type RecordSourceFetchInput = z.infer<typeof RecordSourceFetchInput>;
 
+export const ListingCheckOutcome = z.enum(["applied", "held", "skipped"]).meta({
+  title: "ListingCheckOutcome",
+  description:
+    'What Greenroom did with a listing: "applied" (shows no longer listed were hidden, possibly none), "held" (too many would have been hidden, so none were: the page may be broken) or "skipped" (not checked, see note).',
+});
+export type ListingCheckOutcome = z.infer<typeof ListingCheckOutcome>;
+
 export const RecordSourceFetchOutput = z
   .object({
     recorded: z
@@ -152,6 +184,18 @@ export const RecordSourceFetchOutput = z
       .describe(
         "False when a later fetch of this source was already recorded, so this one changed nothing.",
       ),
+    listing: z
+      .object({
+        outcome: ListingCheckOutcome,
+        removed: z.int().min(0).describe("Upcoming shows hidden because the listing dropped them."),
+        restored: z
+          .int()
+          .min(0)
+          .describe("Hidden shows shown again because the listing names them again."),
+        note: z.string().max(1000).describe("Why the check was held or skipped.").optional(),
+      })
+      .describe("What came of the listing, when one was sent.")
+      .optional(),
   })
   .meta({ title: "RecordSourceFetchOutput", description: "Result of record_source_fetch." });
 export type RecordSourceFetchOutput = z.infer<typeof RecordSourceFetchOutput>;

@@ -10,6 +10,7 @@ import type { PrismaClient } from "@greenroom/db/client";
 import { describe, expect, it, vi } from "vitest";
 import { getSources, isDue } from "../src/tools/get-sources.js";
 import { lookupEvents } from "../src/tools/lookup-events.js";
+import { ALWAYS_ALLOWED, MAX_REMOVALS_PER_CHECK, holdReason } from "../src/ingest/listing-check.js";
 import { recordSourceFetch } from "../src/tools/record-source-fetch.js";
 import {
   INGEST_RUN_ID_ATTRIBUTE,
@@ -191,9 +192,17 @@ describe("record_source_fetch", () => {
   const client = (count: number, exists = true) => {
     const updateMany = vi.fn(() => Promise.resolve({ count }));
     const findUnique = vi.fn(() => Promise.resolve(exists ? { id: SOURCE } : null));
+    // The listing check runs in a transaction; these tests only see whether it was started.
+    const $transaction = vi.fn(() =>
+      Promise.resolve({ outcome: "applied", removed: 0, restored: 0 }),
+    );
     return {
-      prisma: { source: { updateMany, findUnique } } as unknown as Pick<PrismaClient, "source">,
+      prisma: { source: { updateMany, findUnique }, $transaction } as unknown as Pick<
+        PrismaClient,
+        "source" | "$transaction"
+      >,
       updateMany,
+      $transaction,
     };
   };
   const dataOf = (updateMany: ReturnType<typeof client>["updateMany"]) =>
@@ -221,6 +230,39 @@ describe("record_source_fetch", () => {
     expect(await recordSourceFetch(prisma, fetch, now)).toEqual({ recorded: false });
   });
 
+  const listing = { candidateKeys: ["venue_site:src:abc"], listedThrough: "2027-03-01T00:00:00Z" };
+
+  it("checks a listing sent with an ok fetch that was recorded", async () => {
+    const { prisma, $transaction } = client(1);
+    expect(await recordSourceFetch(prisma, { ...fetch, listing }, now)).toEqual({
+      recorded: true,
+      listing: { outcome: "applied", removed: 0, restored: 0 },
+    });
+    expect($transaction).toHaveBeenCalledOnce();
+  });
+
+  it("never checks the listing of an older fetch", async () => {
+    const { prisma, $transaction } = client(0, true);
+    const output = await recordSourceFetch(prisma, { ...fetch, listing }, now);
+    expect(output).toMatchObject({ recorded: false, listing: { outcome: "skipped", removed: 0 } });
+    expect($transaction).not.toHaveBeenCalled();
+  });
+
+  it.each(["unchanged", "failed"])("ignores a listing sent with %s", async (status) => {
+    const { prisma, $transaction } = client(1);
+    expect(await recordSourceFetch(prisma, { ...fetch, status, listing }, now)).toEqual({
+      recorded: true,
+    });
+    expect($transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a listing with an empty candidate key", async () => {
+    const { prisma } = client(1);
+    await expect(
+      recordSourceFetch(prisma, { ...fetch, listing: { candidateKeys: [""] } }, now),
+    ).rejects.toThrow(/listing\.candidateKeys/);
+  });
+
   it.each([
     ["an unknown source", client(0, false).prisma, fetch, /no source/],
     [
@@ -238,5 +280,27 @@ describe("record_source_fetch", () => {
     ["an unknown status", client(1).prisma, { ...fetch, status: "skipped" }, /status/],
   ])("returns a tool error for %s", async (_name, prisma, input, message) => {
     await expect(recordSourceFetch(prisma, input, now)).rejects.toThrow(message);
+  });
+});
+
+describe("the listing check's safety valve (holdReason)", () => {
+  it.each([
+    [0, 0, 0],
+    [0, 40, 40],
+    [1, 40, 39],
+    [ALWAYS_ALLOWED, ALWAYS_ALLOWED, 5],
+    [3, 20, 17],
+    [MAX_REMOVALS_PER_CHECK, 40, 30],
+  ])("hides %i of %i compared shows (listing names %i)", (missing, compared, listed) => {
+    expect(holdReason(missing, compared, listed)).toBeUndefined();
+  });
+
+  it.each([
+    ["the listing names nothing", 3, 3, 0, /named no shows/],
+    ["more than the cap", MAX_REMOVALS_PER_CHECK + 1, 100, 89, /more than 10 at once/],
+    ["more than 30%", 4, 10, 6, /more than 30%/],
+    ["a small calendar losing most of it", 3, 4, 1, /more than 30%/],
+  ])("holds when %s", (_name, missing, compared, listed, reason) => {
+    expect(holdReason(missing, compared, listed)).toMatch(reason);
   });
 });

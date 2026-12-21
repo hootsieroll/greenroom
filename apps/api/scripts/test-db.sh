@@ -25,8 +25,14 @@ if ! out="$(cd "$DB_DIR" && DATABASE_URL="$URL" PRISMA_HIDE_UPDATE_MESSAGE=1 \
   echo "$out" >&2
   exit 1
 fi
+# The committed migrations must replay to exactly schema.prisma (packages/db/test/migrations.test.ts).
+docker exec "$NAME" psql -q -U postgres -d greenroom -c "CREATE DATABASE shadow" >/dev/null
+(cd "$DB_DIR" && SHADOW_DATABASE_URL="postgresql://postgres:local@127.0.0.1:$PORT/shadow" \
+  pnpm exec vitest run test/migrations.test.ts)
+
 (cd "$DB_DIR" && pnpm -s seed:sql) |
   docker exec -i "$NAME" psql -v ON_ERROR_STOP=1 -q -U postgres -d greenroom >/dev/null
 
 cd "$API_DIR"
-INGEST_TEST_DATABASE_URL="$URL" pnpm exec vitest run test/db "$@"
+# One file at a time: they share the database and each empties the tables it writes.
+INGEST_TEST_DATABASE_URL="$URL" pnpm exec vitest run --no-file-parallelism test/db "$@"

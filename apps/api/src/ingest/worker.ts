@@ -15,7 +15,8 @@
  *    the headliner (see dedupe.ts). Ambiguous pairs are flagged, never merged.
  * 6. Create or merge the `Event` with its performers and sources, set the candidate's
  *    outcome and bump the `IngestRun` counters, all in the same transaction. A listing on
- *    the venue's own website updates the show; any other source only fills gaps.
+ *    the venue's own website updates the show (and shows it again if its calendar had
+ *    dropped it, see listing-check.ts); any other source only fills gaps.
  */
 import {
   type AgeRestriction,
@@ -195,9 +196,12 @@ async function resolve(
       id: { not: rawId },
     },
     orderBy: { receivedAt: "desc" },
-    select: { eventId: true, event: { select: { venueId: true } } },
+    select: { eventId: true, event: { select: { venueId: true, removedAt: true } } },
   });
   if (prior?.eventId && prior.event) {
+    if (prior.event.removedAt !== null && (await isVenuesOwnListing(tx, prior.event.venueId, c))) {
+      await tx.event.update({ where: { id: prior.eventId }, data: SHOWN_AGAIN });
+    }
     const sourceId = await matchSource(tx, c.source.url, prior.event.venueId);
     await recordSource(tx, prior.eventId, c, sourceId, now);
     return { outcome: "unchanged", eventId: prior.eventId, ...(sourceId ? { sourceId } : {}) };
@@ -380,9 +384,11 @@ async function mergeInto(
   now: Date,
 ): Promise<void> {
   const e = await tx.event.findUniqueOrThrow({ where: { id: eventId } });
-  const data: Prisma.EventUpdateInput = (await isVenuesOwnListing(tx, e.venueId, c))
-    ? venueUpdate(e, c)
-    : fillGaps(e, c);
+  const own = await isVenuesOwnListing(tx, e.venueId, c);
+  const data: Prisma.EventUpdateInput = own ? venueUpdate(e, c) : fillGaps(e, c);
+  // The venue lists a show its calendar had dropped: show it again. Another site listing it
+  // does not, since the venue's word on its own show wins (listing-check.ts).
+  if (own && e.removedAt !== null) Object.assign(data, SHOWN_AGAIN);
   const genres = normalizeGenres([...e.genres, ...(c.genres ?? [])]);
   if (genres.length !== e.genres.length) data.genres = genres;
   if (Object.keys(data).length > 0) await tx.event.update({ where: { id: eventId }, data });
@@ -391,6 +397,12 @@ async function mergeInto(
 }
 
 type EventRow = Prisma.EventGetPayload<object>;
+
+/** Undoes a removal by listing-check.ts. */
+const SHOWN_AGAIN = {
+  removedAt: null,
+  removedByCheck: { disconnect: true },
+} satisfies Prisma.EventUpdateInput;
 
 /** Only what the event lacks. */
 function fillGaps(e: EventRow, c: EventCandidate): Prisma.EventUpdateInput {
@@ -460,7 +472,8 @@ async function isVenuesOwnListing(tx: Tx, venueId: string, c: EventCandidate): P
   );
 }
 
-function hostOf(url: string): string | undefined {
+/** Lower-case host without `www.`, or undefined for something that is not a URL. */
+export function hostOf(url: string): string | undefined {
   try {
     return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
   } catch {
