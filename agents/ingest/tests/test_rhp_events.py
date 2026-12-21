@@ -149,6 +149,14 @@ def test_same_place() -> None:
     assert not same_place("Hellbender", "The Orange Peel")
 
 
+def test_a_venues_own_rooms_are_the_venue() -> None:
+    assert same_place("The One Stop", "Asheville Music Hall")
+    assert same_place("Pulp", "The Orange Peel")
+    # Only for the venue the room is in.
+    assert not same_place("The One Stop", "The Orange Peel")
+    assert not same_place("Pulp", "The Grey Eagle")
+
+
 # ------------------------------------------------------------------ the shows' own pages
 
 

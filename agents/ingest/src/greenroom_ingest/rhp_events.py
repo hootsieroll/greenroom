@@ -44,6 +44,15 @@ _LEADING = re.compile(r"^(?:with|w/|ft\.?|feat\.?|featuring|special guests?:?)\s
 _SPLIT = re.compile(r"\s+\+\s+|,\s+|\s+/\s+")
 
 
+# Rooms in a venue's own building that its calendar lists under their own names. Anything else
+# (The Orange Peel also sells shows at Hellbender, across town) is another place. Names are
+# written as _key() returns them.
+_ROOMS = {
+    "asheville music hall": {"one stop"},
+    "orange peel": {"pulp"},
+}
+
+
 def is_rhp_listing(soup: BeautifulSoup) -> bool:
     return soup.select_one(".rhpSingleEvent") is not None
 
@@ -166,7 +175,11 @@ def _description(node: Tag | None) -> str | None:
 def same_place(listed: str, ours: str) -> bool:
     """ "Grey Eagle Music Hall - Special Event" is The Grey Eagle; "Hellbender" isn't."""
     a, b = _key(listed), _key(ours)
-    return bool(a and b) and (a in b or b in a)
+    if not a or not b:
+        return False
+    # any() stops at the first match (≈ Array.some in TS).
+    is_room = any(b == venue and a in rooms for venue, rooms in _ROOMS.items())
+    return is_room or a in b or b in a
 
 
 def _event(
