@@ -15,6 +15,7 @@ const PRISMA_BIN = `${PACKAGE_DIR}node_modules/.bin/prisma`;
 /** Migrations applied to the AWS database, with the SHA-256 of their migration.sql. */
 const APPLIED: Record<string, string> = {
   "20261207000000_init": "d751254dc1c58e0476aaac2db9c8a039cfc5c518c1704127cd797315ca4d2a63",
+  "20261220000000_listing_checks": "cc063dce4b250bcde1e499b26bbae70e8b78815a8dc98be08476d4d6341c381c",
 };
 
 describe("migrations", () => {
