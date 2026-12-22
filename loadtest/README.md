@@ -1,3 +1,4 @@
 # loadtest
 
-k6 scripts for the REST API and the public MCP server. Results are written up in `docs/`.
+Not written yet. Planned: k6 scripts for the REST API, and for the public MCP server once it
+exists, with the results written up in `docs/`.

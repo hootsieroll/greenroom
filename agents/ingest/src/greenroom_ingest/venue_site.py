@@ -8,8 +8,8 @@ and "extract" tries the cheapest exact method first:
 
 1. the calendar plugin's JSON API, when the page names it
 2. JSON-LD `Event`s on the schedule page itself
-3. the show cards of the rhp-events calendar plugin (plus each new show's own page, for its
-   description)
+3. the show cards of the rhp-events calendar plugin (and, only if ``max_show_pages`` is set,
+   each new show's own page, for its description)
 4. an iCal feed linked from the page
 5. JSON-LD `Event`s on the event pages the schedule links to
 6. only then, a model reading the page text

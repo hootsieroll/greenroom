@@ -11,7 +11,7 @@ One codebase, several Lambda entry points:
 | **`submit_event_candidates`** Gateway tool (`handlers/submit-event-candidates.ts`) | `submit-event-candidates/` | `GreenroomIngest` |
 | **`record_source_fetch`** Gateway tool (`handlers/record-source-fetch.ts`)         | `record-source-fetch/`     | `GreenroomIngest` |
 | **Ingest worker**, fed by SQS (`handlers/ingest-worker.ts`)                        | `ingest-worker/`           | `GreenroomIngest` |
-| **Public MCP server**                                                              | later                      | later             |
+| **Public MCP server**                                                              | not built                  |                   |
 
 ## REST API
 
@@ -51,14 +51,26 @@ Every handler validates its input with the contract's zod schema; invalid input 
 `ToolInputError` whose message lists each problem (`Invalid input for lookup_events:
 startsBefore: …`), which the Gateway returns to the agent as a tool error.
 
-| Tool                      | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lookup_events`           | Events with `startsOnOrAfter ≤ startsAt < startsBefore`, optionally at `venueId` and matching `query` (title or performer, case-insensitive), earliest first; `limit` 1–100, default 50.                                                                                                                                                                                                                                                                                                                      |
-| `get_sources`             | Active sources, optionally by `type` and `venueId`; `dueOnly` keeps those never fetched or fetched at least `fetchIntervalHours` ago.                                                                                                                                                                                                                                                                                                                                                                         |
-| `submit_event_candidates` | Sends one `EventCandidatesSubmitted` message (new `messageId`) to the candidates queue, with `ingestRunId` as a message attribute. Every candidate's `ingestRunId` must equal the call's.                                                                                                                                                                                                                                                                                                                     |
-| `record_source_fetch`     | Records a fetch of a source: `ok` / `unchanged` set `lastFetchedAt` and, when given, `lastContentHash`; `failed` sets `lastFetchedAt` only (retried after its interval) and keeps the last good hash. Applied only if `fetchedAt` is not older than the recorded fetch, so repeats are harmless and a late call cannot roll back (`recorded: false`). An unknown `sourceId` or a `fetchedAt` more than 5 minutes ahead is a tool error. `ingestRunId`, `snapshotKey` and `error` are logged (no columns yet). |
+| Tool                      | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `lookup_events`           | Events with `startsOnOrAfter ≤ startsAt < startsBefore`, optionally at `venueId` and matching `query` (title or performer, case-insensitive), earliest first; `limit` 1–100, default 50.                                                                                                                                                                                                                                                                                                                                                                                             |
+| `get_sources`             | Active sources, optionally by `type` and `venueId`; `dueOnly` keeps those never fetched or fetched at least `fetchIntervalHours` ago.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `submit_event_candidates` | Sends one `EventCandidatesSubmitted` message (new `messageId`) to the candidates queue, with `ingestRunId` as a message attribute. Every candidate's `ingestRunId` must equal the call's.                                                                                                                                                                                                                                                                                                                                                                                            |
+| `record_source_fetch`     | Records a fetch of a source: `ok` / `unchanged` set `lastFetchedAt` and, when given, `lastContentHash`; `failed` sets `lastFetchedAt` only (retried after its interval) and keeps the last good hash. Applied only if `fetchedAt` is not older than the recorded fetch, so repeats are harmless and a late call cannot roll back (`recorded: false`). An unknown `sourceId` or a `fetchedAt` more than 5 minutes ahead is a tool error. `ingestRunId`, `snapshotKey` and `error` are logged (no columns yet). With `listing`, it also checks for [dropped shows](#dropped-listings). |
 
 A `venueId` that is not a UUID matches nothing (empty result, not an error).
+
+### Dropped listings
+
+After a complete read of a venue's calendar, the agent sends the key of every show it listed.
+[`src/ingest/listing-check.ts`](src/ingest/listing-check.ts) then hides upcoming shows that are
+gone (`Event.removedAt`): `/events` and `lookup_events` leave them out, and `/events/:id` answers 404. Nothing is deleted, and a show that is listed again comes back.
+
+- Only shows whose every listing is on that venue's own site are compared, and only up to the
+  latest date the calendar showed.
+- Nothing is hidden if the read named no shows, or if it would hide more than 10 shows, or more
+  than 2 shows and over 30% of those compared. The check is recorded as `held`.
+- Every check is a `ListingCheck` row: `applied`, `held` or `skipped`.
 
 ## Ingest worker
 
@@ -66,7 +78,8 @@ A `venueId` that is not a UUID matches nothing (empty result, not an error).
 ([ADR-010](../../docs/adr/0010-data-model.md) "Worker flow"). Per message it validates the
 envelope with the contract (a message that can never pass is reported failed, so SQS retries it
 and then moves it to the dead-letter queue; the reason is logged), creates the `IngestRun` if
-needed, and handles each candidate **in its own transaction**:
+needed (`ON CONFLICT DO NOTHING`: a run's messages can arrive together), and handles each
+candidate **in its own transaction**:
 
 1. **Record** the `RawCandidate` (`INSERT … ON CONFLICT DO NOTHING` on
    `(ingestRunId, candidateKey)`). If it already exists the candidate was handled: an SQS
@@ -90,10 +103,17 @@ needed, and handles each candidate **in its own transaction**:
    - Otherwise a new event.
 6. **Write**: create the `Event`, its `Performer`s (one per normalized name) and
    `EventPerformer`s, and an `EventSource` (linked to the configured `Source` whose URL is the
-   longest prefix of the listing's). A merge keeps the existing event's values and only fills
-   gaps (doors, end, prices, ticket URL, description, genres, a known age limit), except that
-   a non-`scheduled` status is applied; it adds missing performers after the existing bill and
+   longest prefix of the listing's). What a merge does depends on who is
+   speaking:
+   - **The venue's own site** (a `venue_site` listing on the host of the venue's website or of
+     one of its sources) replaces what it states: times, prices, age limit, status, ticket URL
+     and description.
+   - **Any other source** only fills gaps, except that a non-`scheduled` status is applied.
+
+   The title never changes, because it is a dedupe key. Either way it adds missing performers
+   after the existing bill and
    one `EventSource` per listing URL, so merged events keep every source.
+
 7. **Count**: the candidate's `outcome`, `eventId`, `processedAt` and the `IngestRun` counters
    (`candidatesReceived`, `…Created`, `…Merged`, `…Rejected`; `unchanged` counts only as
    received) are updated in the same transaction.

@@ -1,20 +1,23 @@
 # agents/ingest
 
-Python ingest agents (Strands Agents), deployed together to one Amazon Bedrock AgentCore Runtime.
+The Python agent that finds Asheville shows. It runs once a day on a Mac mini
+([how](../../docs/running-on-the-mini.md)), reads each venue's calendar and submits
+`EventCandidate`s through MCP tools on AgentCore Gateway (see `packages/contracts`).
 
-An **orchestrator** agent runs each ingest pass and delegates to **specialist sub-agents**,
-which Strands exposes to it as tools:
+| Part | Job | State |
+| --- | --- | --- |
+| Orchestrator | Load the source list, route each source to a specialist, write the run report | live |
+| Venue-site specialist | Read a venue's own calendar with plain HTTP | live |
+| Browser for sites that need one | Render pages plain HTTP can't read (AgentCore Browser) | stub |
+| Social / calendar specialist | Public pages, feeds and calendars only (no logged-in scraping) | not built |
+| Flyer specialist | Read flyer images with a multimodal model | not built |
+| Dedupe reviewer | Settle ambiguous duplicate pairs flagged by the ingest worker | not built |
 
-| Agent | Job |
-| --- | --- |
-| Orchestrator | Load the source list, route each source to a specialist, retry, write the run summary |
-| Venue-site agent | Venue websites: plain HTTP where it works, AgentCore Browser where it doesn't |
-| Social / calendar agent | Public pages, feeds and calendars only (no logged-in scraping) |
-| Flyer agent | Reads flyer images with a multimodal model |
-| Dedupe reviewer | Settles ambiguous duplicate pairs flagged by the API's ingest worker |
-
-All of them submit `EventCandidate`s through MCP tools on AgentCore Gateway (see `packages/contracts`).
-See [ADR-001](../../docs/adr/0001-overall-architecture.md).
+A pass is ordinary code. A model is used only to read pages with no event data: Schematron-3B
+on the mini, or Claude on Bedrock through Strands Agents. With `--routing agent`, a Strands
+agent does the routing too. The original design, with everything on AgentCore Runtime, is in
+[ADR-001](../../docs/adr/0001-overall-architecture.md);
+[ADR-011](../../docs/adr/0011-swappable-extractors.md) says why it runs on the mini for now.
 
 New to Python? [LEARNING.md](LEARNING.md) explains every idiom used here in TypeScript terms.
 
@@ -76,7 +79,8 @@ contract's tool schemas, as the real tools do.
 | `--force` | process sources even if the listing page is unchanged since last time |
 | `--only X` | only sources whose id or URL contains `X` (repeatable) |
 | `--routing agent` | let the orchestrator model route sources (default: a routing table) |
-| `--max-detail-pages N` | event pages read per source (default 40) |
+| `--max-detail-pages N` | event pages read per source when the calendar itself has no data (default 40) |
+| `--max-show-pages N` | also open up to N new or changed shows' pages for descriptions (default 0: off) |
 | `--out file.json` | write the run report and every candidate |
 
 With `GREENROOM_GATEWAY_URL` set and no `--dry-run`, the CLI calls the real tools instead
@@ -98,10 +102,12 @@ orchestrator ── get_sources ──▶ for each source (3 at a time) ──�
                                                                   │
 venue_site:  fetch listing ─▶ unchanged? stop ─▶ snapshot ─▶ extract ─▶ validate ─▶ submit
                                                               │
-        1. JSON-LD Event objects on the listing page
-        2. an iCal feed linked from it
-        3. JSON-LD on each event's own page (up to 40; gives up after 3 pages with none)
-        4. the model, on the page's text, only when 1–3 found nothing
+        1. the calendar plugin's events API, when the page names it (The Events Calendar)
+        2. JSON-LD Event objects on the listing page
+        3. the show cards of the rhp-events calendar plugin
+        4. an iCal feed
+        5. JSON-LD on each event's own page (up to 40; gives up after 3 pages with none)
+        6. the model, on the page's text, only when 1–5 found nothing
 ```
 
 - **Fetching** ([fetch.py](src/greenroom_ingest/fetch.py)): plain HTTP with an identifying
@@ -118,6 +124,12 @@ venue_site:  fetch listing ─▶ unchanged? stop ─▶ snapshot ─▶ extract
   `snapshots/venue_site/<sourceId>/<sha256>.<ext>`, one per page read. The key of the
   listing page is the candidate's `source.snapshotKey`. A `latest.json` next to them holds
   the last listing hash, which is how unchanged sources are skipped (see contract notes).
+- **Not shows**: skating, yoga, bingo, run clubs, trivia nights and "Closed" notices are left
+  out by title. So are shows an rhp-events calendar lists at another place; a venue's own
+  rooms count as the venue (`_ROOMS` in [rhp_events.py](src/greenroom_ingest/rhp_events.py)).
+- **Dropped shows**: after a complete read, the agent sends the key of every show the calendar
+  listed, and the API hides upcoming shows that are gone
+  ([rules](../../apps/api/README.md#dropped-listings)). A model's read never counts as complete.
 - **Candidates** ([candidates.py](src/greenroom_ingest/candidates.py)) are built as plain
   dicts and validated with the generated `EventCandidate` model before submitting, in
   batches of 25. Past events are dropped. Shows with a date but no time get a 20:00
@@ -131,17 +143,15 @@ venue_site:  fetch listing ─▶ unchanged? stop ─▶ snapshot ─▶ extract
 
 `us.anthropic.claude-haiku-5-5` on Bedrock (US cross-region inference profile), max 8,000
 output tokens, page text capped at 24,000 characters (about 6,000 tokens). Only sources
-with no structured data use it: 2 of the 9 seeded venues today (Harrah's and Asheville
-Music Hall), one call each per pass. A call is roughly 7k input + 2–5k output tokens, about
-**$0.002–0.003 at Haiku 5.5's first-party price** ($0.10 / $0.50 per million), so about
-$0.005 per pass. Check the Bedrock price page before relying on that. A daily pass costs
+with no structured data use it: 1 of the 9 seeded venues today (Harrah's), one call per pass. A call is roughly 7k input + 2–5k output tokens, about
+**$0.002–0.003 at Haiku 5.5's first-party price** ($0.10 / $0.50 per million), so well
+under a cent per pass. Check the Bedrock price page before relying on that. A daily pass costs
 well under $1/month in model calls.
 
-**Status:** Bedrock access isn't enabled on the account yet. Converse returns "Model use
-case details have not been submitted", so model sources end as `needs_model`. Enable it in
-the Bedrock console (Model access → Anthropic → submit the use-case form).
+**Status:** not in use. AWS hasn't opened Bedrock model access for this account, so model
+sources end as `needs_model` with this extractor. The daily job uses Schematron instead.
 
-### The local alternative: Schematron
+### The local model: Schematron
 
 `--extractor schematron` reads pages with
 [Schematron-3B](https://huggingface.co/inference-net/Schematron-3B), a small open HTML-to-JSON
@@ -158,23 +168,23 @@ the rest: it cleans the HTML, cuts it into pieces of about 6,000 characters betw
 works out years and 24-hour times, and checks every fact against the event's own card on the
 page. A date, price, name or link found only in a neighbour's card is dropped or corrected.
 
-It takes about 40 seconds per piece on an M4 Mac mini with 16 GB: 4 minutes each for Harrah's
-and Asheville Music Hall. Ollama handles one piece at a time, so venues queue. `--routing agent`
+It takes about 40 seconds per piece on an M4 Mac mini with 16 GB: 4 minutes for Harrah's.
+Ollama handles one piece at a time, so venues queue. `--routing agent`
 still needs Bedrock.
 
 ### Seeded venues today
 
 | Venue | Method | Notes |
 | --- | --- | --- |
-| The Orange Peel | JSON-LD on event pages | ticketing template; RSS has no show dates |
-| The Grey Eagle | JSON-LD on event pages | same template; doors and price read from page text |
-| Jack of the Wood | JSON-LD on event pages | robots.txt `Crawl-delay: 10` |
-| Asheville Yards | JSON-LD on the listing | also has iCal; season-long ice rink entry skipped |
-| Highland Brewing | JSON-LD on the listing | has answered 403 at times (then `needs_browser`) |
-| Asheville Music Hall | model | same template as Orange Peel but no JSON-LD |
+| The Orange Peel | rhp-events cards | one page for every show; includes its downstairs room, Pulp |
+| The Grey Eagle | rhp-events cards | same plugin; prices are on the cards |
+| Asheville Music Hall | rhp-events cards | same plugin; includes The One Stop, downstairs |
+| Jack of the Wood | iCal | the feed isn't linked from the page; robots.txt `Crawl-delay: 10` |
+| Asheville Yards | JSON-LD on the listing | ice rink sessions are left out |
+| Highland Brewing | events API | 13–14 shows, two requests |
 | Harrah's Cherokee Center | model | no structured data; iCal link is gone (410) |
-| Fleetwood's | needs the browser | listings come from a JavaScript widget |
-| Sierra Nevada (Mills River) | needs the browser | JavaScript-rendered page |
+| Fleetwood's | needs the browser | listings come from a JavaScript widget that challenges scripted requests |
+| Sierra Nevada (Mills River) | needs the browser | behind a bot challenge, which we don't work around |
 
 ## Evals
 
@@ -207,7 +217,9 @@ Current scores (structured-data cases, no model):
 | fields | 100% | 87.1% |
 
 Misses are performers (JSON-LD on these sites doesn't name them) and one ticket link that
-only appears as a button. The two model cases (Harrah's, Asheville Music Hall) are scored
+only appears as a button. The saved pages are from before the rhp-events and iCal
+readers were pointed at these venues, so those readers are covered by their own tests instead
+(`tests/test_rhp_events.py`). The two model cases (Harrah's, Asheville Music Hall) are scored
 only with `--with-model`; without it they're checked to stop at `needs_model`. To add a
 case: `uv run python -m evals.save_fixture <case> --source-url <url>` (fetches politely,
 once), then write `expected.json` by reading the saved pages.
@@ -217,7 +229,7 @@ Schematron scores with `--model-only` (events are 100% / 100% on all five):
 | Listing | Fields precision | Fields recall | |
 | --- | --- | --- | --- |
 | Harrah's | 99.0% | 95.1% | needs a model |
-| Asheville Music Hall | 97.5% | 98.0% | needs a model |
+| Asheville Music Hall | 97.5% | 98.0% | read from its cards since December 2026 |
 | The Grey Eagle | 100% | 88.1% | first 5 events checked; 4 of 5 misses aren't shown on the listing |
 | Jack of the Wood | 100% | 95.5% | first 5 events checked |
 | Asheville Yards | 83.3% | 83.3% | 1 event; the "mistake" is a support act missing from `expected.json` |
@@ -235,17 +247,16 @@ split ("Bird and Byron" is one band, "Chicago Farmer and Ed Jurdi" is two acts).
   each candidate comes from the event's JSON-LD location, the page's `og:site_name`, or the
   source name.
 - **Date-only shows** use a 20:00 placeholder plus `uncertainFields: ["startsAt"]`.
-- **Non-music events** (wrestling, gymnastics, ice skating) are skipped by the model prompt,
-  but the JSON-LD paths submit whatever Event objects a venue publishes.
+- **Non-music events** (wrestling, gymnastics) are skipped by the model prompt. The other
+  readers submit whatever a venue publishes, apart from the titles listed under "Not shows".
 - **Gateway tool names** are prefixed (`get-sources___get_sources`); the MCP client maps
   them back to the contract names.
 
-## Running every day on the Mac mini (not installed yet)
+## Running every day on the Mac mini
 
-While Bedrock is closed, the daily pass will run on the mini
-([ADR-011](../../docs/adr/0011-swappable-extractors.md)).
-[Running ingestion on the mini](../../docs/running-on-the-mini.md) has the plan and what each
-step needs. Rehearse it without AWS:
+Installed since 2026-12-20: a pass runs at 06:00, with later starts as retries.
+[Running ingestion on the mini](../../docs/running-on-the-mini.md) covers the schedule, logs,
+alarms and AWS key. Rehearse it without AWS:
 
 ```bash
 uv run python -m greenroom_ingest.daily --dry-run   # logs: ~/Library/Logs/greenroom/dry-run
@@ -276,6 +287,7 @@ What AgentCore Runtime deployment will need:
   - `orchestrator.py`: one pass: sources → specialists → run report
   - `venue_site.py`: the venue-site specialist (fetch → snapshot → extract → submit)
   - `fetch.py`, `browser.py`: polite HTTP, and the browser interface (stubbed)
+  - `events_api.py`, `rhp_events.py`: readers for two calendar plugins
   - `structured.py`: JSON-LD, iCal and page-text helpers
   - `extract.py`: model extraction (Strands + Bedrock), and the `Extractor` interface
   - `schematron.py`: the same job with a local model in Ollama
@@ -288,6 +300,6 @@ What AgentCore Runtime deployment will need:
   - `base.py`: `ContractModel`: strict mode, camelCase output, shared by all models
   - `contracts/`: generated pydantic models (see above); `contracts/tools/` holds the MCP
     tool inputs and outputs
-- `scripts/codegen.py`: JSON Schema → pydantic
+- `scripts/codegen.py`: JSON Schema → pydantic; `create-runner-key.sh`: the daily job's AWS key
 - `tests/`: pytest (no network: fake fetchers, a scripted model, the fake MCP server)
 - `evals/`: saved pages, expected candidates, and the scorer
