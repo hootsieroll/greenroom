@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="972" viewBox="0 0 1000 972" role="img" aria-label="Greenroom architecture. A daily agent on a Mac mini reads venue websites and sends shows through AgentCore Gateway, a submit tool, an SQS queue and a worker into Aurora PostgreSQL. Visitors load the site from CloudFront, which reads the same database through API Gateway and a NestJS Lambda."><style>
+svg{--bg:#d5dbe0;--ink:#0b0d0f;--panel:#fff;--aws:#e6eaed;--k:#0b0d0f;--kt:#fff;--hot:#d41f12;--mute:#434b52}
+@media(prefers-color-scheme:dark){svg{--bg:#16191c;--ink:#f2f4f5;--panel:#23282d;--aws:#1c2024;--k:#f2f4f5;--kt:#0b0d0f;--hot:#ff5a4d;--mute:#b4bdc4}}
+svg{font-family:Inter,system-ui,-apple-system,sans-serif}
+.b{fill:var(--panel);stroke:var(--ink);stroke-width:1.25}.o{fill:var(--bg);stroke:var(--ink);stroke-width:1.25}.k{fill:var(--k)}
+.t{font-size:17px;font-weight:600}.s{font-size:14px}.bt,.ot{fill:var(--ink)}.kt{fill:var(--kt)}
+.l{font-size:14px;fill:var(--ink)}.z{font-size:15px;font-weight:600;fill:var(--mute)}
+.aws{fill:var(--aws)}.vpc{fill:none;stroke:var(--mute);stroke-width:1.5;stroke-dasharray:6 5}
+.hot{fill:none;stroke:var(--hot);stroke-width:3}.ln{fill:none;stroke:var(--ink);stroke-width:1.5}.fh{fill:var(--hot)}.fl{fill:var(--ink)}
+</style>
+<rect width="1000" height="972" fill="var(--bg)"/>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto"><path class="fh" d="M0 0L10 5L0 10z"/></marker><marker id="al" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="fl" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="aws" x="16" y="196" width="968" height="668" rx="8"/><text class="z" x="968" y="222" text-anchor="end">AWS</text>
+<rect class="vpc" x="186" y="604" width="782" height="244" rx="6"/><text class="z" x="204" y="838">Private network, no internet access</text>
+<rect class="o" x="20" y="24" width="210" height="96" rx="4"/>
+<text class="t ot" x="125.0" y="58" text-anchor="middle">Venue websites</text>
+<text class="s ot" x="125.0" y="77" text-anchor="middle">Calendars, feeds and</text>
+<text class="s ot" x="125.0" y="96" text-anchor="middle">event APIs</text>
+<rect class="k" x="330" y="24" width="300" height="96" rx="4"/>
+<text class="t kt" x="480.0" y="58" text-anchor="middle">Ingest agent</text>
+<text class="s kt" x="480.0" y="77" text-anchor="middle">Python, on a Mac mini, daily at 6am</text>
+<text class="s kt" x="480.0" y="96" text-anchor="middle">Local AI model reads the odd page</text>
+<rect class="o" x="720" y="24" width="250" height="96" rx="4"/>
+<text class="t ot" x="845.0" y="68" text-anchor="middle">Visitor’s browser</text>
+<text class="s ot" x="845.0" y="86" text-anchor="middle">Finds shows by venue and date</text>
+<rect class="b" x="36" y="244" width="170" height="76" rx="4"/>
+<text class="t bt" x="121.0" y="278" text-anchor="middle">S3</text>
+<text class="s bt" x="121.0" y="296" text-anchor="middle">Copies of pages read</text>
+<rect class="b" x="330" y="244" width="300" height="76" rx="4"/>
+<text class="t bt" x="480.0" y="278" text-anchor="middle">AgentCore Gateway</text>
+<text class="s bt" x="480.0" y="296" text-anchor="middle">Four tools, offered over MCP</text>
+<rect class="b" x="700" y="244" width="128" height="76" rx="4"/>
+<text class="t bt" x="764.0" y="278" text-anchor="middle">CloudFront</text>
+<text class="s bt" x="764.0" y="296" text-anchor="middle">Next.js site in S3</text>
+<rect class="b" x="842" y="244" width="126" height="76" rx="4"/>
+<text class="t bt" x="905.0" y="278" text-anchor="middle">API Gateway</text>
+<text class="s bt" x="905.0" y="296" text-anchor="middle">Public, read-only</text>
+<rect class="b" x="240" y="384" width="210" height="76" rx="4"/>
+<text class="t bt" x="345.0" y="418" text-anchor="middle">Submit tool</text>
+<text class="s bt" x="345.0" y="436" text-anchor="middle">Lambda, checks the format</text>
+<rect class="b" x="240" y="498" width="210" height="70" rx="4"/>
+<text class="t bt" x="345.0" y="528" text-anchor="middle">SQS queue</text>
+<text class="s bt" x="345.0" y="548" text-anchor="middle">Batches of up to 25 shows</text>
+<rect class="b" x="36" y="498" width="130" height="70" rx="4"/>
+<text class="t bt" x="101.0" y="528" text-anchor="middle">Failed queue</text>
+<text class="s bt" x="101.0" y="548" text-anchor="middle">After retries</text>
+<rect class="b" x="36" y="644" width="130" height="90" rx="4"/>
+<text class="t bt" x="101.0" y="675" text-anchor="middle">CloudWatch</text>
+<text class="s bt" x="101.0" y="694" text-anchor="middle">Emails if a run</text>
+<text class="s bt" x="101.0" y="713" text-anchor="middle">or batch fails</text>
+<rect class="b" x="240" y="634" width="210" height="76" rx="4"/>
+<text class="t bt" x="345.0" y="668" text-anchor="middle">Ingest worker</text>
+<text class="s bt" x="345.0" y="686" text-anchor="middle">Lambda, merges duplicates</text>
+<rect class="b" x="484" y="634" width="210" height="76" rx="4"/>
+<text class="t bt" x="589.0" y="668" text-anchor="middle">Database tools</text>
+<text class="s bt" x="589.0" y="686" text-anchor="middle">Three Lambdas</text>
+<rect class="b" x="758" y="634" width="200" height="76" rx="4"/>
+<text class="t bt" x="858.0" y="668" text-anchor="middle">NestJS API</text>
+<text class="s bt" x="858.0" y="686" text-anchor="middle">Lambda</text>
+<rect class="k" x="240" y="758" width="718" height="56" rx="4"/>
+<text class="t kt" x="599.0" y="782" text-anchor="middle">Aurora PostgreSQL Serverless</text>
+<text class="s kt" x="599.0" y="800" text-anchor="middle">Venues, shows, performers and sources. Pauses when idle.</text>
+<path class="hot" d="M230 72H322" marker-end="url(#ah)"/>
+<text class="l" x="276" y="62" text-anchor="middle">Listings</text>
+<path class="hot" d="M400 120V236" marker-end="url(#ah)"/>
+<text class="l" x="410" y="166" text-anchor="start">Shows found</text>
+<path class="hot" d="M400 320V376" marker-end="url(#ah)"/>
+<text class="l" x="410" y="354" text-anchor="start">Submit</text>
+<path class="hot" d="M345 460V490" marker-end="url(#ah)"/>
+<path class="hot" d="M345 568V626" marker-end="url(#ah)"/>
+<path class="hot" d="M345 710V750" marker-end="url(#ah)"/>
+<text class="l" x="366" y="735" text-anchor="start">Save</text>
+<path class="ln" d="M345 120V160H121V236" marker-end="url(#al)"/>
+<text class="l" x="133" y="184" text-anchor="start">Page copies</text>
+<path class="ln" d="M589 320V626" marker-end="url(#al)"/>
+<text class="l" x="599" y="480" text-anchor="start">Look up shows, record checks</text>
+<path class="ln" d="M589 710V750" marker-end="url(#al)"/>
+<path class="ln" d="M240 533H174" marker-end="url(#al)"/>
+<path class="ln" d="M101 568V636" marker-end="url(#al)"/>
+<path class="ln" d="M764 120V236" marker-end="url(#al)"/>
+<text class="l" x="774" y="166" text-anchor="start">Pages</text>
+<path class="ln" d="M905 120V236" marker-end="url(#al)"/>
+<text class="l" x="897" y="166" text-anchor="end">Show data</text>
+<path class="ln" d="M905 320V626" marker-end="url(#al)"/>
+<text class="l" x="895" y="480" text-anchor="end">Requests</text>
+<path class="ln" d="M858 710V750" marker-end="url(#al)"/>
+<text class="l" x="868" y="736" text-anchor="start">Read</text>
+<rect class="o" x="240" y="900" width="718" height="56" rx="4"/>
+<text class="t ot" x="599.0" y="924" text-anchor="middle">GitHub Actions</text>
+<text class="s ot" x="599.0" y="942" text-anchor="middle">Tests each push, then deploys with AWS CDK. No stored AWS keys.</text>
+<path class="ln" d="M599 900V872" marker-end="url(#al)"/>
+</svg>
