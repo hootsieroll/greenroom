@@ -85,11 +85,13 @@ function NodeCard({
 function Legend() {
   return (
     <div className="mt-4 flex flex-wrap gap-4 text-xs text-muted">
-      {(Object.keys(STATUS) as Status[]).map((s) => (
-        <span key={s} className="flex items-center gap-1.5">
-          <StatusDot status={s} /> {STATUS[s].label}
-        </span>
-      ))}
+      {(Object.keys(STATUS) as Status[])
+        .filter((s) => NODES.some((n) => n.status === s))
+        .map((s) => (
+          <span key={s} className="flex items-center gap-1.5">
+            <StatusDot status={s} /> {STATUS[s].label}
+          </span>
+        ))}
       <span>Select a part to see how it works.</span>
     </div>
   );

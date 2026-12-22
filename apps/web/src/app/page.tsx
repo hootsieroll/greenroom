@@ -10,7 +10,7 @@ const POSSIBLE = [
   },
   {
     title: "Ask an AI assistant",
-    body: "Through the MCP server, any assistant can answer “what's on Friday in West Asheville under $20?” with real, sourced data.",
+    body: "Planned: an MCP server, so any assistant can answer “what's on Friday in West Asheville under $20?” with real, sourced data.",
     href: "/developers/#mcp",
   },
   {
@@ -33,7 +33,8 @@ export default function Home() {
         <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted">
           Greenroom collects gig listings from venues&apos; own websites, turns them into structured
           events, removes duplicates, and links every event back to its sources. It is a data layer:
-          a public API and MCP server that listings sites, apps and AI assistants can build on.
+          a public API that listings sites and apps can build on, with an MCP server for AI
+          assistants planned.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           <Link
@@ -71,13 +72,13 @@ export default function Home() {
         </ul>
       </Section>
 
-      <Section title="Built on AWS, end to end">
+      <Section title="Built on AWS">
         <div className="grid gap-4 rounded-lg border border-line bg-panel p-5 font-mono text-sm sm:grid-cols-4">
           {[
-            ["Collect", "Strands agent on Bedrock AgentCore"],
+            ["Collect", "Python agent, daily on a Mac mini"],
             ["Move", "MCP tools on AgentCore Gateway → SQS"],
             ["Store", "Aurora Serverless v2, scales to zero"],
-            ["Serve", "NestJS on Lambda, HTTP API, MCP"],
+            ["Serve", "NestJS on Lambda, HTTP API"],
           ].map(([k, v], i) => (
             <div key={k}>
               <div className="text-xs uppercase tracking-widest text-accent">
@@ -88,7 +89,7 @@ export default function Home() {
           ))}
         </div>
         <p className="mt-3 text-sm text-muted">
-          No NAT gateway, no servers left running, about a dollar a month while idle.{" "}
+          No NAT gateway, no AWS servers left running, about a dollar a month while idle.{" "}
           <Link className="underline hover:text-ink" href="/architecture/">
             Take the tour
           </Link>

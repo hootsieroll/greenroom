@@ -5,12 +5,20 @@ import { Pill } from "@/components/chrome";
 import { ApiStatus } from "@/components/events";
 import { type Venue, useApi } from "@/lib/api";
 
-/** How the agent reaches each site. Two venues answer scripts with 403, so they need a real browser. */
+/**
+ * How the agent reads each venue's calendar (the `method` in its run report). Update it when a
+ * venue changes; agents/ingest/README.md has the same list.
+ */
 const METHOD: Record<string, { label: string; tone: "plain" | "accent" | "warn" }> = {
-  "highland-brewing": { label: "AgentCore Browser", tone: "warn" },
-  "sierra-nevada-mills-river": { label: "AgentCore Browser", tone: "warn" },
+  "asheville-music-hall": { label: "Calendar page", tone: "accent" },
+  "asheville-yards-amphitheater": { label: "schema.org markup", tone: "accent" },
+  "harrahs-cherokee-center-asheville": { label: "Local AI model", tone: "accent" },
+  "highland-brewing": { label: "Events API", tone: "accent" },
+  "jack-of-the-wood": { label: "iCal feed", tone: "accent" },
+  "the-grey-eagle": { label: "Calendar page", tone: "accent" },
+  "the-orange-peel": { label: "Calendar page", tone: "accent" },
 };
-const DEFAULT_METHOD = { label: "HTTP fetch", tone: "accent" } as const;
+const DEFAULT_METHOD = { label: "Not read yet", tone: "warn" } as const;
 
 export function CoverageTable() {
   const state = useApi<{ venues: Venue[] }>("/venues");
@@ -24,7 +32,7 @@ export function CoverageTable() {
                 <th className="px-4 py-3 font-medium">Venue</th>
                 <th className="px-4 py-3 font-medium">City</th>
                 <th className="px-4 py-3 font-medium">Website</th>
-                <th className="px-4 py-3 font-medium">Collected with</th>
+                <th className="px-4 py-3 font-medium">How it&apos;s read</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">

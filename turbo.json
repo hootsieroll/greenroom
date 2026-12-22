@@ -35,6 +35,9 @@
       "inputs": ["prisma/schema.prisma", "prisma.config.ts", "package.json"],
       "outputs": ["src/generated/**"]
     },
+    "@greenroom/web#typecheck": {
+      "dependsOn": ["^build", "codegen", "build"]
+    },
     "@greenroom/ingest#test": {
       "dependsOn": ["@greenroom/ingest#codegen"]
     }

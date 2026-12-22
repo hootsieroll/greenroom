@@ -14,16 +14,17 @@ const COSTS = [
   ["API Lambda + HTTP API", "~$0"],
   ["Queue, worker and tool Lambdas", "~$0"],
   ["This site (S3 + CloudFront)", "~$0"],
-  ["Agent model tokens", "Per run, kept small"],
+  ["AI model (runs on the mini)", "$0"],
 ];
 
 export default function ArchitecturePage() {
   return (
     <>
       <PageIntro eyebrow="Architecture" title="Collect, move, store, serve">
-        An AI agent reads venue sites and submits typed event candidates through MCP tools. A queue
-        and worker turn them into deduplicated events in a scale-to-zero database, served by a
-        public API. Everything is serverless and defined in CDK, with no NAT gateway.
+        An agent on a Mac mini reads venue sites once a day and submits typed event candidates
+        through MCP tools. A queue and worker turn them into deduplicated events in a scale-to-zero
+        database, served by a public API. Everything in AWS is serverless and defined in CDK, with
+        no NAT gateway.
       </PageIntro>
 
       <Section>

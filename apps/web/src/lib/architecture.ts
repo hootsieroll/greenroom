@@ -34,7 +34,7 @@ export const NODES: Node[] = [
       "Where the data starts: each venue's own schedule page. Nine Asheville-area venues are loaded, each with its schedule page as a source.",
     details: [
       "Public pages only. No logged-in scraping of social platforms.",
-      "Structured data first: iCal and RSS feeds, schema.org Event markup. The model is used only when a page has none.",
+      "Seven are read every day. The other two block automated visits, so they are left out.",
       "Other listings sites are never scraped. Greenroom is a data layer for them, not a competitor.",
     ],
     code: ["packages/db/seed/venues.ts"],
@@ -42,38 +42,39 @@ export const NODES: Node[] = [
   {
     id: "agent",
     title: "Ingest agent",
-    subtitle: "Strands on Bedrock AgentCore",
-    status: "building",
+    subtitle: "Python, daily on a Mac mini",
+    status: "live",
     stage: "collect",
     summary:
-      "A Python orchestrator that routes each source to a specialist sub-agent, which fetches, snapshots, extracts and validates event candidates.",
+      "A Python program that reads each venue's calendar once a day, checks what it found and submits it as typed event candidates.",
     details: [
-      "Deterministic pipeline (fetch → snapshot → extract → validate → submit); the model only does the parts that need judgement.",
-      "Small, cheap models by default; evals decide where a bigger one is worth it.",
-      "AgentCore Browser for sites that block plain HTTP.",
+      "Deterministic pipeline: fetch → snapshot → extract → validate → submit.",
+      "Reads data venues already publish: events APIs, schema.org markup, calendar-plugin markup and iCal feeds.",
+      "A small local model (Schematron-3B) reads pages that have none, and every fact it returns is checked against the page.",
       "Raw snapshots go to S3, so extraction can be replayed and snapshots become eval fixtures.",
-      "Unchanged sources are skipped by content hash to save tokens.",
+      "Unchanged calendars are skipped by content hash.",
+      "It was designed for Bedrock AgentCore Runtime, and runs on the mini while the account waits for Bedrock model access.",
     ],
-    adr: [ADR("001", "0001-overall-architecture.md")],
-    code: ["agents/ingest/"],
-    cost: "Model tokens per run, kept small with feeds first and content-hash skips.",
+    adr: [ADR("001", "0001-overall-architecture.md"), ADR("011", "0011-swappable-extractors.md")],
+    code: ["agents/ingest/", "docs/running-on-the-mini.md"],
+    cost: "No AWS or per-page model cost: the model runs on the mini.",
   },
   {
     id: "gateway",
     title: "MCP tools",
     subtitle: "AgentCore Gateway, IAM auth",
-    status: "building",
+    status: "live",
     stage: "move",
     summary:
       "The agent's only door to Greenroom: four MCP tools with typed inputs and outputs from the shared contract.",
     details: [
       "get_sources and lookup_events read from the database (Lambdas inside the VPC).",
       "submit_event_candidates validates against the contract and queues; it runs outside the VPC, so it reaches SQS with no NAT gateway.",
-      "record_source_fetch records each fetch, so unchanged pages are skipped next time.",
+      "record_source_fetch records each fetch, and hides shows a venue's calendar no longer lists.",
       "The Python side never touches the database or the schema.",
     ],
     adr: [ADR("001", "0001-overall-architecture.md"), ADR("005", "0005-event-contract.md")],
-    code: ["packages/contracts/src/tools.ts"],
+    code: ["packages/contracts/src/tools.ts", "infra/lib/ingest-stack.ts"],
   },
   {
     id: "contract",
@@ -95,12 +96,12 @@ export const NODES: Node[] = [
     id: "queue",
     title: "Queue",
     subtitle: "SQS + dead-letter queue",
-    status: "building",
+    status: "live",
     stage: "move",
     summary:
       "Writes are asynchronous, retryable and idempotent: candidates wait in SQS until the worker stores them.",
     details: [
-      "Failed messages land in a dead-letter queue instead of being lost.",
+      "A message that fails three times lands in a dead-letter queue, which sends an email alarm.",
       "The Lambda service polls the queue, so the worker in the VPC needs no SQS endpoint.",
       "An ingestRunId travels as a message attribute, so a run can be traced end to end.",
     ],
@@ -110,12 +111,13 @@ export const NODES: Node[] = [
     id: "worker",
     title: "Ingest worker",
     subtitle: "Lambda in the VPC",
-    status: "building",
+    status: "live",
     stage: "store",
     summary:
       "Validates, normalises and deduplicates candidates, then upserts events and records where each came from.",
     details: [
       "Dedupe in stages: an exact key (venue + local date + normalised title), then trigram similarity at the same venue and date, then ambiguous pairs flagged for review.",
+      "A venue's own site can update its shows; any other source only fills gaps.",
       "Merged events keep every source, so each listing links back to where it was found.",
       "Every raw candidate and its outcome is kept for auditing and evals.",
     ],
@@ -164,15 +166,15 @@ export const NODES: Node[] = [
     status: "planned",
     stage: "serve",
     summary:
-      "Read-only MCP tools (search_events, get_event, list_venues, events_on_date) so any AI assistant can answer “what's on Friday?” with real data.",
-    details: ["Shares the REST API's services, so both always agree."],
+      "Not built yet: read-only MCP tools (search_events, get_event, list_venues, events_on_date) so any AI assistant could answer “what's on Friday?” with real data.",
+    details: ["It will share the REST API's services, so both always agree."],
     adr: [ADR("001", "0001-overall-architecture.md")],
   },
   {
     id: "web",
     title: "This site",
     subtitle: "Static Next.js on S3 + CloudFront",
-    status: "building",
+    status: "live",
     stage: "serve",
     summary:
       "A static export: plain HTML built once, with live data fetched in your browser straight from the public API.",
@@ -193,8 +195,10 @@ export const STAGES: { id: Node["stage"]; label: string }[] = [
 ];
 
 export const PLATFORM = [
-  "One CDK stack per concern: CI, Data, API, Ingest, Agent, Web, Observability.",
-  "GitHub Actions deploys through OIDC: no long-lived AWS keys anywhere.",
+  "One CDK stack per concern: CI, Data, API, Ingest, Ingest runner and Web.",
+  "GitHub Actions deploys through OIDC, with no stored AWS keys.",
+  "The one long-lived key belongs to the daily job. It sits in the mini's Keychain and can only submit shows, save page copies and report that a run worked.",
+  "Email alarms when a batch fails or no daily run succeeds for 30 hours.",
   "cdk-nag checks every synth; each accepted finding is acknowledged by its exact ID with a reason.",
   "No NAT gateway and no paid VPC endpoints: VPC Lambdas reach only the database.",
   "$25/month budget alarm on the whole account.",

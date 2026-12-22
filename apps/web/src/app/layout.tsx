@@ -9,7 +9,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 export const metadata: Metadata = {
   title: { default: "Greenroom: live-music data for Asheville", template: "%s · Greenroom" },
   description:
-    "An AI ingest pipeline, public API and MCP server for Asheville's live-music listings. A data layer that listings sites and apps can build on.",
+    "An ingest pipeline and public API for Asheville's live-music listings. A data layer that listings sites and apps can build on.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

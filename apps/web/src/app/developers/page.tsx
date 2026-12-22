@@ -4,7 +4,7 @@ import { API_URL } from "@/lib/api";
 
 export const metadata: Metadata = {
   title: "Developers",
-  description: "Greenroom's public REST API and MCP server for Asheville live-music data.",
+  description: "Greenroom's public REST API for Asheville live-music data.",
 };
 
 const ENDPOINTS = [
@@ -84,11 +84,11 @@ const { events } = await res.json();`}</CodeBlock>
 
       <Section title="MCP server" id="mcp">
         <div className="rounded-lg border border-dashed border-line p-5">
-          <Pill tone="warn">coming</Pill>
+          <Pill tone="warn">planned</Pill>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-            A public MCP server will expose the same data as tools (search events, get venue) so
-            assistants like Claude can answer questions about Asheville shows with sourced answers.
-            It will run on Lambda next to the REST API.
+            Not built yet. A public MCP server will expose the same data as tools (search events,
+            get venue) so assistants like Claude can answer questions about Asheville shows with
+            sourced answers. It will run on Lambda next to the REST API.
           </p>
         </div>
       </Section>
