@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
-import { buildApp } from "../lib/app.js";
+import { buildApp, WEB_DOMAIN_NAME } from "../lib/app.js";
 import {
   CLEAN_PATHS_FUNCTION,
   HTML_CACHE_CONTROL,
@@ -220,10 +220,24 @@ describe("GreenroomWeb", () => {
     );
   });
 
-  it("outputs the site URL", () => {
-    template.hasOutput("SiteUrl", {
-      Value: { "Fn::Join": ["", ["https://", Match.anyValue(), "/"]] },
+  it("answers at its own address, with its own certificate and TLS 1.2 or newer", () => {
+    expect(only("AWS::CertificateManager::Certificate").Properties).toMatchObject({
+      DomainName: WEB_DOMAIN_NAME,
+      ValidationMethod: "DNS",
     });
+    expect(distribution()).toMatchObject({
+      Aliases: [WEB_DOMAIN_NAME],
+      ViewerCertificate: {
+        AcmCertificateArn: { Ref: expect.stringMatching(/^Certificate/) },
+        MinimumProtocolVersion: "TLSv1.2_2021",
+        SslSupportMethod: "sni-only",
+      },
+    });
+  });
+
+  it("outputs the site URL and where its CNAME points", () => {
+    template.hasOutput("SiteUrl", { Value: `https://${WEB_DOMAIN_NAME}/` });
+    template.hasOutput("DistributionDomainName", Match.anyValue());
     template.hasOutput("DistributionId", Match.anyValue());
   });
 });

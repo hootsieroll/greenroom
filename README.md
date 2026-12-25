@@ -6,7 +6,7 @@ Once a day, an ingest agent reads venue calendars and sends the shows it finds t
 they are checked, merged with what is already known and published to a search and calendar
 site.
 
-**Live site:** <https://d2bffck1erpi4x.cloudfront.net>
+**Live site:** <https://greenroom.jayhoots.com>
 
 > "Greenroom" is the working name (originally _gigscout_). The public brand and domain are still to be decided.
 

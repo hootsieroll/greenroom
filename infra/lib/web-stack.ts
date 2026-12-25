@@ -8,6 +8,7 @@ import {
   Token,
   Validations,
 } from "aws-cdk-lib";
+import { Certificate, CertificateValidation } from "aws-cdk-lib/aws-certificatemanager";
 import {
   AllowedMethods,
   CachePolicy,
@@ -22,6 +23,7 @@ import {
   HttpVersion,
   PriceClass,
   ResponseHeadersPolicy,
+  SecurityPolicyProtocol,
   ViewerProtocolPolicy,
 } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
@@ -110,6 +112,11 @@ function handler(event) {
 `.trim();
 
 export interface GreenroomWebStackProps extends StackProps {
+  /**
+   * The site's own address. Its DNS is outside this account (Netlify DNS), so the ACM
+   * validation record and the CNAME to CloudFront are added there by hand (infra/README.md).
+   */
+  readonly domainName: string;
   /** Folder with the static export. Defaults to apps/web/out. */
   readonly siteDir?: string;
 }
@@ -123,7 +130,7 @@ export class GreenroomWebStack extends Stack {
   readonly bucket: Bucket;
   readonly distribution: Distribution;
 
-  constructor(scope: Construct, id: string, props: GreenroomWebStackProps = {}) {
+  constructor(scope: Construct, id: string, props: GreenroomWebStackProps) {
     super(scope, id, props);
     const siteDir = props.siteDir ?? WEB_OUT_DIR;
 
@@ -181,9 +188,20 @@ export class GreenroomWebStack extends Stack {
       enableAcceptEncodingBrotli: true,
     });
 
+    // CloudFront only takes certificates from us-east-1, which is where every stack lives.
+    // The first deploy waits here until the validation record is in DNS; ACM then renews the
+    // certificate by itself for as long as that record stays.
+    const certificate = new Certificate(this, "Certificate", {
+      domainName: props.domainName,
+      validation: CertificateValidation.fromDns(),
+    });
+
     const origin = S3BucketOrigin.withOriginAccessControl(this.bucket);
     this.distribution = new Distribution(this, "Distribution", {
       comment: "Greenroom website (ADR-004)",
+      domainNames: [props.domainName],
+      certificate,
+      minimumProtocolVersion: SecurityPolicyProtocol.TLS_V1_2_2021,
       defaultRootObject: "index.html",
       httpVersion: HttpVersion.HTTP2_AND_3,
       // North America and Europe edges only: the cheapest class, and the audience is local.
@@ -254,8 +272,12 @@ export class GreenroomWebStack extends Stack {
     pages.node.addDependency(staticFiles);
 
     new CfnOutput(this, "SiteUrl", {
-      value: `https://${this.distribution.distributionDomainName}/`,
+      value: `https://${props.domainName}/`,
       description: "The website.",
+    });
+    new CfnOutput(this, "DistributionDomainName", {
+      value: this.distribution.distributionDomainName,
+      description: "Where the site's CNAME record points.",
     });
     new CfnOutput(this, "DistributionId", { value: this.distribution.distributionId });
     new CfnOutput(this, "SiteBucketName", { value: this.bucket.bucketName });
@@ -283,11 +305,6 @@ export class GreenroomWebStack extends Stack {
       id: "AwsSolutions-CFR3",
       reason:
         "Access logs left off to keep the site at ~$0/month; CloudFront's built-in reports and metrics cover demo traffic. Revisit with the Observability stack.",
-    });
-    Validations.of(this.distribution).acknowledge({
-      id: "AwsSolutions-CFR4",
-      reason:
-        "Uses the default *.cloudfront.net certificate, whose policy CloudFront fixes; a custom domain with its own certificate (TLSv1.2_2021) is a later step.",
     });
 
     // The Lambda behind BucketDeployment is a CDK-managed singleton: it runs only during a

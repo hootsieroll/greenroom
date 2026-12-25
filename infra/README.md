@@ -260,6 +260,12 @@ visitor's browser, so nothing here runs when nobody visits.
     (`connect-src` allows `*.execute-api.us-east-1.amazonaws.com`; scripts and styles need
     `'unsafe-inline'` for Next.js's inline bootstrap), `X-Frame-Options: DENY`, `nosniff`,
     `strict-origin-when-cross-origin`, a restrictive `Permissions-Policy`.
+- **Address**: <https://greenroom.jayhoots.com>, set by `WEB_DOMAIN_NAME` in `lib/app.ts`, with a
+  free ACM certificate and TLS 1.2 or newer. DNS for `jayhoots.com` is at Netlify, not in this
+  account, so two CNAME records are kept there by hand: the certificate's validation record
+  (leave it in place, ACM renews with it) and `greenroom` → the `DistributionDomainName` output.
+  Changing the address creates a new certificate, and the deploy waits until its validation
+  record is in DNS. The `*.cloudfront.net` address keeps working.
 - **Upload**: two `BucketDeployment`s from `apps/web/out`. Hashed assets go first and are never
   pruned (a page still open from the last release keeps loading its chunks); then the pages,
   pruned, followed by one CloudFront invalidation of `/*` (one path; the first 1,000 a month are
@@ -269,18 +275,17 @@ visitor's browser, so nothing here runs when nobody visits.
   default. The API already allows any origin (CORS), so the site needs nothing from it.
 - `@greenroom/web` is a dev dependency of this package, so Turborepo builds the export before
   the infra tests, as it builds the API bundle. Synth fails if `apps/web/out` is missing.
-- Outputs: `SiteUrl` (`https://<id>.cloudfront.net/`), `DistributionId`, `SiteBucketName`.
+- Outputs: `SiteUrl`, `DistributionDomainName`, `DistributionId`, `SiteBucketName`.
   The deploy workflow writes the site URL to its job summary.
 
 Cost: ~$0/month at demo traffic. CloudFront's always-free tier covers 1 TB out and 10 M
 requests a month, CloudFront Functions 2 M invocations; the site is ~1.4 MB in S3 (well under
-a cent). No custom domain yet: a Route 53 zone ($0.50/month) and an ACM certificate (free)
-would come with one.
+a cent). The certificate is free, and DNS stays at Netlify, so there is no Route 53 zone to pay
+for.
 
 cdk-nag: S1 (no access logs on the site bucket), CFR1 (no geo restriction), CFR2 (no WAF: about
-$6+/month for static files), CFR3 (no CloudFront access logs, for now), CFR4 (default
-certificate; TLS policy fixed by CloudFront until a custom domain), and the BucketDeployment
-handler's IAM4/IAM5/L1 findings (CDK's own grants on the two buckets and
+$6+/month for static files), CFR3 (no CloudFront access logs, for now), and the
+BucketDeployment handler's IAM4/IAM5/L1 findings (CDK's own grants on the two buckets and
 `cloudfront:CreateInvalidation`).
 
 ## Scripts

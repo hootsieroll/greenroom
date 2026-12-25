@@ -8,6 +8,8 @@ import { GreenroomIngestStack } from "./ingest-stack.js";
 import { GreenroomWebStack } from "./web-stack.js";
 
 export const REGION = "us-east-1";
+/** The website's address. */
+export const WEB_DOMAIN_NAME = "greenroom.jayhoots.com";
 export const BUDGET_EMAIL_CONTEXT_KEY = "budgetEmail";
 export const BUDGET_EMAIL_ENV_VAR = "GREENROOM_BUDGET_EMAIL";
 
@@ -95,6 +97,7 @@ export function buildApp(
     env: stackEnv,
     description:
       "Greenroom web: Next.js static export in a private S3 bucket behind CloudFront (ADR-004).",
+    domainName: WEB_DOMAIN_NAME,
   });
 
   Tags.of(app).add("project", "greenroom");
